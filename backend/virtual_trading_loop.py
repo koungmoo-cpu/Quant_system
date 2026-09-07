@@ -35,9 +35,9 @@ def _execute_virtual_trading_cycle(db_connector):
     2. Auto-Buy 평가 및 처리
     """
     try:
-        from services.notifier import send_discord_alert
+        from services.notifier import send_trade_alert
     except ImportError:
-        from backend.services.notifier import send_discord_alert
+        from backend.services.notifier import send_trade_alert
     
     print("\n" + "="*50)
     print("🚀 [Virtual Trading Engine Cycle Started]")
@@ -158,17 +158,31 @@ def _execute_virtual_trading_cycle(db_connector):
                 if remaining > 0:
                     active_items.append(ticker)
                     print(f"  - ✅ {ticker} [SELL_HALF] 1차 익절 (잔여 {remaining}주)")
-                    send_discord_alert(
-                        title=f"💸 [가상 매매] 1차 익절: {ticker}",
-                        description=f"목표가 15% 도달로 절반 매도 처리되었습니다.\n\n수익금: +${profit_loss:.2f} ({profit_rate:.2f}%)",
-                        color=0x2ecc71
+                    send_trade_alert(
+                        side="SELL",
+                        ticker=ticker,
+                        company_name=item.get('Name', item.get('name', ticker)),
+                        price=current_price,
+                        quantity=sell_qty,
+                        strategy=item.get('Strategy', item.get('strategy', 'Unknown')),
+                        reason="목표가 도달에 따른 50% 익절",
+                        profit_loss=profit_loss,
+                        profit_rate=profit_rate,
+                        remaining_quantity=remaining,
                     )
                 else:
                     print(f"  - 🛑 {ticker} [{action}] 전략 청산 완료")
-                    send_discord_alert(
-                        title=f"🛑 [가상 매매] 전량 청산: {ticker}",
-                        description=f"방어선 이탈로 전량 매도(청산) 처리되었습니다.\n\n수익/손실금: ${profit_loss:.2f} ({profit_rate:.2f}%)",
-                        color=0xe74c3c if profit_loss < 0 else 0x2ecc71
+                    send_trade_alert(
+                        side="SELL",
+                        ticker=ticker,
+                        company_name=item.get('Name', item.get('name', ticker)),
+                        price=current_price,
+                        quantity=sell_qty,
+                        strategy=item.get('Strategy', item.get('strategy', 'Unknown')),
+                        reason=reason,
+                        profit_loss=profit_loss,
+                        profit_rate=profit_rate,
+                        remaining_quantity=0,
                     )
             else:
                 active_items.append(ticker)
@@ -285,10 +299,23 @@ def _execute_virtual_trading_cycle(db_connector):
                         )
                         available_capital -= qty * price
                         print(f"  - ✅ 신규 매수: {ticker} ({qty}주 @ ${price:.2f}, Score: {b.get('score', 0)})")
-                        send_discord_alert(
-                            title=f"🛒 [가상 매매] 신규 매수: {ticker}",
-                            description=f"조건 부합으로 자동 편입되었습니다.\n\n수량: {qty}주\n진입가: ${price:.2f}\n전략: {b.get('strategy', 'AI_Setup')}",
-                            color=0x3498db
+                        conditions = b.get('conditions') or []
+                        setup_reason = (
+                            "\n".join(str(condition) for condition in conditions)
+                            or b.get('ai_summary')
+                            or b.get('setup')
+                            or "확정 BUY 셋업 및 최소 점수 통과"
+                        )
+                        send_trade_alert(
+                            side="BUY",
+                            ticker=ticker,
+                            company_name=b.get('name', ticker),
+                            price=price,
+                            quantity=qty,
+                            strategy=b.get('strategy', 'AI_Setup'),
+                            reason=str(setup_reason),
+                            target_price=target_price,
+                            stop_price=stop_price,
                         )
                 else:
                     print(f"  - 최소 점수({min_score}점)를 통과한 신규 진입 대상 종목이 없습니다.")

@@ -72,7 +72,6 @@ def fetch_data_and_filter(tickers):
             
     return passed_tickers
 
-from backend.services.notifier import send_discord_alert
 from scanner import master_strategy_analyzer, get_gemini_master_signal
 import concurrent.futures
 from dotenv import load_dotenv
@@ -189,12 +188,5 @@ def run_scan():
     except Exception as e:
         print(f"DB 저장 중 에러 발생: {e}")
         
-    # Send Discord Alert if setups found
-    if setup_fields:
-        title = "📈 AI Quant 스캐너: 신규 셋업 포착!"
-        desc = f"조건에 부합하는 주요 셋업 {len(setup_fields)}개가 포착되었습니다."
-        send_discord_alert(title, desc, color=0x00ff00, fields=setup_fields)
-        print("디스코드 알림이 전송되었습니다.")
-
 if __name__ == "__main__":
     run_scan()

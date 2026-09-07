@@ -246,6 +246,8 @@ def scan_universe():
                     "strategy": strategy_name,
                     "action": setup_data.get("signal", "WAIT"),
                     "summary": [f"✅ 조건 통과: {setup_data.get('details', [])[-1] if setup_data.get('details') else ''}", "스캐너 자동 탐지 종목"],
+                    "conditions": setup_data.get("details", []),
+                    "confirmationsRequired": setup_data.get("confirmations_required", []),
                     "stopLoss": round(stop_loss, 2),
                     "targetPrice": round(entry_pivot * 1.15 if entry_pivot else 0, 2),
                     "currentPrice": setup_data.get("currentPrice", 0.0),
@@ -1010,6 +1012,7 @@ def cron_scan_sp500():
                     "entry_pivot": round(float(r.get("entryPivot", 0) or 0), 2),
                     "stop_loss": round(float(r.get("stopLoss", 0) or 0), 2),
                     "score": int(r.get("score", 0)),
+                    "conditions": r.get("conditions", []),
                     "ai_summary": " ".join(r.get("summary", []))
                 }
                 detected_items.append(item)
