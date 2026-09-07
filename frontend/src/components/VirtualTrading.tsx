@@ -138,9 +138,9 @@ const VirtualTrading: React.FC = () => {
                 <span style={{ fontSize: '0.9rem', color: '#64748b' }}>% 달성 시</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <label style={{ fontSize: '0.9rem', color: '#475569', minWidth: '140px' }}>트레일링 스탑 보존:</label>
+                <label style={{ fontSize: '0.9rem', color: '#475569', minWidth: '140px' }}>잔여 이익폭 보존:</label>
                 <input type="number" value={trailingStopPct} onChange={(e) => updateRiskRules({ trailing_stop_pct: Number(e.target.value) })} style={{ width: '70px', padding: '4px 8px', borderRadius: '4px', border: '1px solid #cbd5e1' }} />
-                <span style={{ fontSize: '0.9rem', color: '#64748b' }}>% (최고점 대비)</span>
+                <span style={{ fontSize: '0.9rem', color: '#64748b' }}>% (진입가 초과 이익 기준)</span>
               </div>
             </div>
           </div>
