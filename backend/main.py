@@ -94,7 +94,7 @@ def scan_watchlist():
                 "ticker": t,
                 "name": t,
                 "strategy": strategy_name,
-                "action": "BUY" if 'No Setup' not in strategy_name and strategy_name != 'Data Error' else "WAIT",
+                "action": setup_data.get("signal", "WAIT"),
                 "summary": [f"✅ 분석 완료: {setup_data.get('details', [])[-1] if setup_data.get('details') else ''}"],
                 "stopLoss": round(stop_loss, 2),
                 "targetPrice": round(entry_pivot * 1.15 if entry_pivot else 0, 2),
@@ -233,7 +233,7 @@ def scan_universe():
             setup_data = master_strategy_analyzer(t)
             strategy_name = setup_data.get('strategy', 'No Setup (관망)')
             
-            # BUY 셋업이 발생한 종목만 필터링
+            # 돌파 전 WATCH 후보와 돌파 완료 BUY 신호를 함께 반환한다.
             if 'No Setup' not in strategy_name and strategy_name != 'Data Error' and 'Not Enough Data' not in strategy_name:
                 stop_loss = setup_data.get('stop_loss') or 0.0
                 entry_pivot = setup_data.get('entry_pivot')
@@ -244,7 +244,7 @@ def scan_universe():
                     "ticker": t,
                     "name": t,
                     "strategy": strategy_name,
-                    "action": "BUY",
+                    "action": setup_data.get("signal", "WAIT"),
                     "summary": [f"✅ 조건 통과: {setup_data.get('details', [])[-1] if setup_data.get('details') else ''}", "스캐너 자동 탐지 종목"],
                     "stopLoss": round(stop_loss, 2),
                     "targetPrice": round(entry_pivot * 1.15 if entry_pivot else 0, 2),
@@ -368,7 +368,6 @@ def get_ai_catalyst_insight(ticker: str):
         "targetPrice": round(target_price, 2),
         "currentPrice": round(current_price, 2),
         "entryPivot": round(entry_pivot, 2) if entry_pivot else None,
-                "entryPivot": round(entry_pivot, 2) if entry_pivot else None,
         "score": setup_data.get('score', 0),
         "earningsDate": get_earnings_date(ticker),
         "ret_5d": setup_data.get('ret_5d', 0),
@@ -406,15 +405,19 @@ def analyze_ticker_fast(ticker: str):
         action = "WAIT"
         details_list = setup_data.get('details', [])
         summary_lines = []
-        if 'Low Volatility/Stable' in strategy_name:
-            summary_lines.append("⚠️ 사전 변동성/유동성 필터 미달")
+        if 'Pre-filter' in strategy_name:
+            summary_lines.append("⚠️ 사전 가격/유동성 필터 미달")
         else:
             summary_lines.append("⚠️ 모든 매매 셋업 조건 미달")
         summary_lines.extend(details_list)
     else:
-        action = "BUY"
+        action = setup_data.get("signal", "WAIT")
         matched_detail = setup_data.get('details', [])[-1] if setup_data.get('details') else ""
-        summary_lines = [f"✅ 조건 통과: {matched_detail}", "⚡ AI 요약 없는 빠른 퀀트 분석 결과입니다."]
+        status_text = "피벗 돌파 완료" if action == "BUY" else "피벗 돌파 대기"
+        summary_lines = [f"✅ {status_text}: {matched_detail}", "⚡ AI 요약 없는 빠른 퀀트 분석 결과입니다."]
+        confirmations = setup_data.get("confirmations_required", [])
+        if confirmations:
+            summary_lines.append(f"추가 확인 필요: {', '.join(confirmations)}")
         
     universe_list = db.get_universe()
     ticker_name_map = {u["ticker"]: u.get("name", u["ticker"]) for u in universe_list if "ticker" in u}
@@ -766,6 +769,8 @@ async def cron_intraday_scan():
                 
                 entry_pivot = float(item.get("entry_pivot", 0)) if item.get("entry_pivot") else 0
                 if entry_pivot > 0 and current_price >= entry_pivot:
+                    item["signal"] = "BUY"
+                    item["action"] = "BUY"
                     fields.append({
                         "name": f"🚀 [신규포착] {t} 진입가 돌파!",
                         "value": f"현재가: **${current_price:.2f}** >= 진입가: ${entry_pivot:.2f}\n전략: {item.get('strategy', 'N/A')}",
@@ -985,20 +990,20 @@ def cron_scan_sp500():
         all_results = scan_res.get("results", [])
         total_scanned = len(db.get_universe_tickers()) # 대략적인 수치
         
-        # 필터링: BUY 시그널이 발생한 종목만
+        # WATCH 후보도 저장해 장중 피벗 돌파를 추적하되, 자동매수는 BUY만 허용한다.
         universe_list = db.get_universe()
         ticker_name_map = {u["ticker"]: u.get("name", u["ticker"]) for u in universe_list if "ticker" in u}
         
         detected_items = []
         for r in all_results:
-            if r.get("action") == "BUY":
+            if r.get("action") in {"BUY", "WATCH"}:
                 # Schema mapping
                 ticker = r.get("ticker", "")
                 item = {
                     "ticker": ticker,
                     "name": ticker_name_map.get(ticker, ticker),
                     "strategy": r.get("strategy", ""),
-                    "signal": "BUY",
+                    "signal": r.get("action", "WATCH"),
                     "detected_at": now_str,
                     "detected_price": round(float(r.get("currentPrice", 0)), 2),
                     "current_price": round(float(r.get("currentPrice", 0)), 2),

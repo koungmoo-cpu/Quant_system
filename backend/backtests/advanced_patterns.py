@@ -2,12 +2,20 @@
 
 import warnings
 from datetime import datetime
+from pathlib import Path
+import sys
 
 import backtrader as bt
 import backtrader.analyzers as btanalyzers
 import numpy as np
 import pandas as pd
 import yfinance as yf
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from services.setup_engine import build_backtest_signals
 
 warnings.filterwarnings("ignore")
 
@@ -53,57 +61,8 @@ class PatternData(bt.feeds.PandasData):
 # 2. Pandas 사전 계산 로직 (VCP, EP, Score)
 # ─────────────────────────────────────────────────────────────────────────────
 def prepare_dataframe(df: pd.DataFrame) -> pd.DataFrame:
-    """단일 종목의 OHLCV 데이터프레임에 패턴과 스코어를 계산하여 반환"""
-    df = df.copy()
-
-    # 지표 계산
-    df['SMA20'] = df['Close'].rolling(window=20).mean()
-    df['Vol5D'] = df['Volume'].rolling(window=5).mean()
-    df['Vol50D'] = df['Volume'].rolling(window=50).mean()
-
-    # ATR (10일)
-    high_low = df['High'] - df['Low']
-    high_close = np.abs(df['High'] - df['Close'].shift())
-    low_close = np.abs(df['Low'] - df['Close'].shift())
-    ranges = pd.concat([high_low, high_close, low_close], axis=1)
-    df['ATR10'] = np.max(ranges, axis=1).rolling(10).mean()
-    df['ATR_pct'] = df['ATR10'] / df['Close']
-
-    # --- 패턴 식별 ---
-    # 1. Minervini VCP (변동성 축소 & 거래량 고갈)
-    vcp_volatility = df['ATR_pct'] < 0.04
-    vcp_volume = df['Vol5D'] < (df['Vol50D'] * 0.8)
-    df['is_vcp'] = np.where(vcp_volatility & vcp_volume, 1.0, 0.0)
-
-    # 2. Qullamaggie EP (Episodic Pivot: 10% 갭상승 & 거래량 폭발)
-    gap_up = (df['Open'] / df['High'].shift(1)) - 1
-    ep_gap = gap_up >= 0.10
-    ep_volume = df['Volume'] > (df['Vol50D'] * 3)
-    df['is_ep'] = np.where(ep_gap & ep_volume, 1.0, 0.0)
-
-    # --- 스코어링 (총 20점 만점) ---
-    # ① 상대강도 (1개월 모멘텀) [5점]
-    mom_1m = df['Close'].pct_change(20)
-    score_rs = np.where(mom_1m > 0.15, 5, np.where(mom_1m > 0.05, 3, 0))
-
-    # ② 수급강도 (최근 5일 거래량 vs 20일 평균) [5점]
-    vol20 = df['Volume'].rolling(20).mean()
-    score_vol = np.where(df['Vol5D'] > vol20, 5, np.where(df['Vol5D'] > vol20 * 0.8, 2, 0))
-
-    # ③ 이격도 (현재가 vs 20일선) [5점]
-    # 이격이 0~5% 내외로 붙어있을 때 가장 높은 점수
-    igyuk = df['Close'] / df['SMA20']
-    score_ig = np.where((igyuk >= 1.0) & (igyuk <= 1.05), 5, np.where(igyuk > 1.05, 2, 0))
-
-    # ④ 변동성 (ATR 비율) [5점]
-    # 변동성이 낮을수록 안정적(수렴)이라 점수 부여
-    score_atr = np.where(df['ATR_pct'] < 0.03, 5, np.where(df['ATR_pct'] < 0.05, 3, 0))
-
-    df['TotalScore'] = score_rs + score_vol + score_ig + score_atr
-
-    # NaN 제거 및 타입 변환
-    df = df.dropna()
-    return df
+    """실전 스캐너와 동일한 공통 엔진으로 point-in-time 신호를 계산한다."""
+    return build_backtest_signals(df)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. 전략 클래스
@@ -124,7 +83,6 @@ class AdvancedPatternStrategy(bt.Strategy):
         self.pending_sell = {}
         self.pending_buy  = {}
         self.entry_score  = {}
-        self.signal_age   = {}
 
         self.trade_log    = []
 
@@ -150,7 +108,6 @@ class AdvancedPatternStrategy(bt.Strategy):
                 self.pending_sell[name] = None
                 self.pending_buy[name]  = False
                 self.entry_score[name]  = 0
-                self.signal_age[name]   = 0
 
         self.max_invested = 0.0
 
@@ -180,20 +137,8 @@ class AdvancedPatternStrategy(bt.Strategy):
             c = float(data.close[0])
             score = float(data.score[0])
 
-            # ── 1. 예약 매수 처리 ──────────────────────────
+            # ── 1. 이미 제출된 매수 주문 처리 대기 ─────────
             if self.pending_buy[name]:
-                self.pending_buy[name] = False
-                # 마켓 필터가 역전되었다 하더라도 예약된 매수는 그대로 실행 (또는 여기서 막아도 됨)
-                # 여기서는 예약 당시 조건을 만족했으므로 매수 진행
-                open_price = float(data.open[0])
-                size       = int(FIXED_TRADE / open_price)
-                cash       = self.broker.getcash()
-                if size > 0 and cash >= size * open_price * (1 + COMMISSION):
-                    self.buy(data=data, size=size, exectype=bt.Order.Market)
-                    self.entry_price[name] = open_price
-                    self.max_price[name]   = open_price
-                    self.tp1_hit[name]     = False
-                    # entry_score는 포지션 없을 때 조건을 만족한 당시의 점수로 고정됨
                 continue
 
             # ── 2. 예약 매도 처리 ──────────────────────────
@@ -215,24 +160,22 @@ class AdvancedPatternStrategy(bt.Strategy):
             if pos.size == 0:
                 # 2022년은 매매에서 원천 배제 (요구사항)
                 if current_date.year == 2022:
-                    self.signal_age[name] = 0
                     continue
 
                 is_vcp = data.is_vcp[0] == 1.0
                 is_ep  = data.is_ep[0] == 1.0
 
-                # 시장이 상승장(SPY > 10일선)일 때만 시그널 누적, 아니면 시그널 초기화
-                # 요구사항: 5~8점 사이
-                if market_bullish and (is_vcp or is_ep) and (5 <= score <= 8):
-                    self.signal_age[name] += 1
-                else:
-                    self.signal_age[name] = 0
-
-                # 3일 연속 유지 시 매수 예약
-                if self.signal_age[name] >= 3:
-                    self.pending_buy[name] = True
-                    self.entry_score[name] = score
-                    self.signal_age[name] = 0  # 예약 후 카운터 리셋
+                # EP는 당일 이벤트이므로 즉시 처리한다. VCP에만 시장 추세
+                # 필터를 적용하고, 더 이상 서로 다른 셋업을 3일 누적하지 않는다.
+                if is_ep or (market_bullish and is_vcp):
+                    size = int(FIXED_TRADE / c)
+                    cash = self.broker.getcash()
+                    if size > 0 and cash >= size * c * (1 + COMMISSION):
+                        # 현재 bar에서 주문을 제출하면 Backtrader가 다음 bar
+                        # 시가에 체결한다. 별도 예약 단계를 두면 하루 더 늦어진다.
+                        self.buy(data=data, size=size, exectype=bt.Order.Market)
+                        self.pending_buy[name] = True
+                        self.entry_score[name] = score
 
             # ── 4. 청산 조건 확인 (포지션 있음) ──────────
             else:
@@ -269,6 +212,17 @@ class AdvancedPatternStrategy(bt.Strategy):
                 "entry_score": self.entry_score.get(trade.data._name, 0),
                 "close_year":  self.datas[0].datetime.date(0).year
             })
+
+    def notify_order(self, order):
+        if order.status in (order.Submitted, order.Accepted):
+            return
+        name = order.data._name
+        if order.isbuy():
+            self.pending_buy[name] = False
+            if order.status == order.Completed:
+                self.entry_price[name] = float(order.executed.price)
+                self.max_price[name] = float(order.executed.price)
+                self.tp1_hit[name] = False
 
 
 # ─────────────────────────────────────────────────────────────────────────────

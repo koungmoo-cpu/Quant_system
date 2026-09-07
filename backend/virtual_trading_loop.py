@@ -227,7 +227,12 @@ def _execute_virtual_trading_cycle(db_connector):
                 print("  - ⚠️ 최근 스캔 데이터가 48시간 이상 지났습니다. (스킵)")
             else:
                 candidates = setups['items']
-                candidates = [c for c in candidates if c.get('score', 0) >= min_score and c.get('ticker') not in active_items]
+                candidates = [
+                    c for c in candidates
+                    if c.get('signal') == 'BUY'
+                    and c.get('score', 0) >= min_score
+                    and c.get('ticker') not in active_items
+                ]
                 candidates.sort(key=lambda x: x.get('score', 0), reverse=True)
                 
                 bought = candidates[:available_slots]

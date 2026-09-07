@@ -56,7 +56,7 @@ function App() {
     fetchMarketStatus();
   }, [fetchWatchlist, initializeFavorites, fetchOwnedAssets, fetchDetectedSetups, fetchMarketStatus]);
 
-  // Merge detected setups with portfolio BUY setups
+  // Merge confirmed BUY signals and pre-breakout WATCH candidates.
   const scannerList = React.useMemo(() => {
     const map = new Map<string, any>();
     if (portfolio) {
@@ -68,7 +68,7 @@ function App() {
           ticker: p.ticker,
           name: p.name || p.ticker,
           strategy: p.strategy,
-          action: p.signal || 'BUY',
+          action: p.signal || 'WAIT',
           summary: p.ai_summary ? p.ai_summary.split('\n') : [],
           stopLoss: p.stop_loss || 0,
           targetPrice: p.entry_pivot ? p.entry_pivot * 1.15 : 0,

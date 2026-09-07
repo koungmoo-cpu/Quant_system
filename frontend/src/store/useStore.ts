@@ -4,7 +4,7 @@ export interface StockItem {
   ticker: string;
   name?: string;
   strategy: string;
-  action: 'BUY' | 'WAIT' | 'SELL';
+  action: 'BUY' | 'WATCH' | 'WAIT' | 'SELL';
   summary: string[];
   stopLoss: number;
   targetPrice: number;
