@@ -1,0 +1,55 @@
+import unittest
+
+from services.trading_rules import TrailingStopSystem, calculate_position_size
+
+
+class TrailingStopSystemTests(unittest.TestCase):
+    def test_initial_stop_loss(self):
+        system = TrailingStopSystem(100.0, 10)
+        self.assertEqual(system.update(95.0), "SELL_ALL")
+
+    def test_take_profit_then_trailing_stop(self):
+        system = TrailingStopSystem(100.0, 10)
+        self.assertEqual(system.update(115.0), "SELL_HALF")
+        self.assertTrue(system.is_half_sold)
+        self.assertEqual(system.update(120.0), "HOLD")
+        self.assertAlmostEqual(system.stop_price, 114.0)
+        self.assertEqual(system.update(113.0), "SELL_ALL")
+
+
+class PositionSizingTests(unittest.TestCase):
+    def test_position_is_limited_by_risk_budget(self):
+        quantity = calculate_position_size(
+            entry_price=100.0,
+            stop_price=95.0,
+            initial_capital=100_000.0,
+            risk_per_trade_pct=1.0,
+            available_capital=100_000.0,
+        )
+        self.assertEqual(quantity, 200)
+
+    def test_position_is_limited_by_available_capital(self):
+        quantity = calculate_position_size(
+            entry_price=100.0,
+            stop_price=99.0,
+            initial_capital=100_000.0,
+            risk_per_trade_pct=1.0,
+            available_capital=5_000.0,
+        )
+        self.assertEqual(quantity, 50)
+
+    def test_invalid_price_returns_zero(self):
+        self.assertEqual(
+            calculate_position_size(
+                entry_price=0.0,
+                stop_price=0.0,
+                initial_capital=100_000.0,
+                risk_per_trade_pct=1.0,
+                available_capital=5_000.0,
+            ),
+            0,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -9,4 +9,5 @@ pydantic-settings
 lxml
 requests
 pytz
+python-dotenv
 google-cloud-firestore

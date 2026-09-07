@@ -1,50 +1,11 @@
-import random
-from typing import List, Dict
 import yfinance as yf
 from datetime import datetime, timedelta
 import pytz
 
-class TrailingStopSystem:
-    def __init__(self, entry_price: float, quantity: int, take_profit_pct: float = 15.0, trailing_stop_pct: float = 70.0):
-        self.entry_price = entry_price
-        self.quantity = quantity
-        self.take_profit_pct = take_profit_pct / 100.0
-        self.trailing_stop_pct = trailing_stop_pct / 100.0
-        self.is_half_sold = False
-        self.stop_price = entry_price * 0.95  # 초기 손절선 5%
-
-    def update(self, current_price: float) -> str:
-        """
-        Returns action: 'HOLD', 'SELL_HALF', or 'SELL_ALL'
-        """
-        profit_ratio = (current_price - self.entry_price) / self.entry_price
-        
-        # 1. 초기 손절선 이탈 (5%)
-        if profit_ratio <= -0.05 and not self.is_half_sold:
-            return 'SELL_ALL'
-
-        # 2. 1차 목표가 도달
-        if profit_ratio >= self.take_profit_pct and not self.is_half_sold:
-            self.is_half_sold = True
-            self.quantity = self.quantity // 2
-            # 1차 익절 시 본전 방어선 설정
-            self.stop_price = self.entry_price
-            return 'SELL_HALF'
-
-        # 3. 트레일링 스탑
-        if self.is_half_sold:
-            # 총수익 = 현재가 - 진입가
-            profit = current_price - self.entry_price
-            if profit > 0:
-                new_stop = self.entry_price + (profit * self.trailing_stop_pct)
-                if new_stop > self.stop_price:
-                    self.stop_price = new_stop
-            
-            # 방어선 이탈 시 전량 매도
-            if current_price < self.stop_price:
-                return 'SELL_ALL'
-                
-        return 'HOLD'
+try:
+    from services.trading_rules import TrailingStopSystem, calculate_position_size
+except ImportError:  # 프로젝트 루트에서 backend 패키지로 실행하는 경우
+    from backend.services.trading_rules import TrailingStopSystem, calculate_position_size
 
 
 # ======================================================================
@@ -52,12 +13,31 @@ class TrailingStopSystem:
 # ======================================================================
 
 def execute_virtual_trading_cycle(db_connector):
+    """중복 실행 락을 확보한 뒤 가상매매 사이클을 실행한다."""
+    lock_owner = None
+    if hasattr(db_connector, "acquire_virtual_cycle_lock"):
+        lock_owner = db_connector.acquire_virtual_cycle_lock()
+        if not lock_owner:
+            print("⚠️ 다른 가상매매 사이클이 실행 중이어서 이번 실행을 건너뜁니다.")
+            return {"status": "skipped", "reason": "cycle_locked"}
+    try:
+        _execute_virtual_trading_cycle(db_connector)
+        return {"status": "success"}
+    finally:
+        if lock_owner and hasattr(db_connector, "release_virtual_cycle_lock"):
+            db_connector.release_virtual_cycle_lock(lock_owner)
+
+
+def _execute_virtual_trading_cycle(db_connector):
     """
     백엔드 스케줄러에서 호출되어 가상 매매 엔진 1사이클을 수행합니다.
     1. Auto-Sell 평가 및 처리
     2. Auto-Buy 평가 및 처리
     """
-    from backend.services.notifier import send_discord_alert
+    try:
+        from services.notifier import send_discord_alert
+    except ImportError:
+        from backend.services.notifier import send_discord_alert
     
     print("\n" + "="*50)
     print("🚀 [Virtual Trading Engine Cycle Started]")
@@ -71,6 +51,10 @@ def execute_virtual_trading_cycle(db_connector):
     auto_sell_enabled = risk_rules.get('auto_sell_enabled', False)
     take_profit_pct = risk_rules.get('take_profit_pct', 15.0)
     trailing_stop_pct = risk_rules.get('trailing_stop_pct', 70.0)
+    initial_capital = float(risk_rules.get('initial_capital', 10_000_000.0))
+    risk_per_trade_pct = float(risk_rules.get('risk_per_trade_pct', 1.0))
+    stop_loss_pct = float(risk_rules.get('stop_loss_pct', 5.0))
+    max_positions = max(1, int(risk_rules.get('max_positions', 20)))
     print(f"▶ [RISK RULES]: Min Score={min_score}, Auto-Buy={auto_buy_enabled}, Auto-Sell={auto_sell_enabled}")
     
     # 공통: 현재 KST 시각
@@ -126,7 +110,7 @@ def execute_virtual_trading_cycle(db_connector):
             action = system.update(current_price)
             
             if action in ['SELL_ALL', 'SELL_HALF']:
-                sell_qty = (quantity // 2) if action == 'SELL_HALF' else quantity
+                sell_qty = max(1, quantity // 2) if action == 'SELL_HALF' else quantity
                 reason = 'Take_Profit_50' if action == 'SELL_HALF' else ('Stop_Loss' if current_price < entry_price else 'Trailing_Stop')
                 
                 profit_loss = (current_price - entry_price) * sell_qty
@@ -165,15 +149,11 @@ def execute_virtual_trading_cycle(db_connector):
                     factor_score=item.get('factor_score', 0),
                     setup=item.get('setup', ''),
                     spy_entry=item.get('spy_entry', 0),
-                    qqq_entry=item.get('qqq_entry', 0)
+                    qqq_entry=item.get('qqq_entry', 0),
+                    is_half_sold=system.is_half_sold if remaining > 0 else None,
+                    stop_price=system.stop_price if remaining > 0 else None,
+                    target_price=item.get('target_price'),
                 )
-                
-                # DB에 TrailingStopSystem 상태 업데이트 (수량은 위에서 처리, 여기선 추가 필드 업데이트)
-                doc_ref = db.db.collection('virtual_portfolio').document(ticker)
-                doc_ref.set({
-                    'is_half_sold': system.is_half_sold,
-                    'stop_price': system.stop_price
-                }, merge=True)
                 
                 if remaining > 0:
                     active_items.append(ticker)
@@ -193,10 +173,11 @@ def execute_virtual_trading_cycle(db_connector):
             else:
                 active_items.append(ticker)
                 # 트레일링 스탑 상태 (stop_price 상승) 지속 업데이트
-                doc_ref = db.db.collection('virtual_portfolio').document(ticker)
-                doc_ref.set({
-                    'stop_price': system.stop_price
-                }, merge=True)
+                db.update_virtual_position_state(
+                    ticker,
+                    is_half_sold=system.is_half_sold,
+                    stop_price=system.stop_price,
+                )
                 
     else:
         # 매도 스킵 (그래도 active_items는 집계해야 빈 슬롯 계산 가능)
@@ -207,8 +188,25 @@ def execute_virtual_trading_cycle(db_connector):
     
     # 3. Process Entries (Auto-Buy)
     print("\n▶ [ENTRY LOG] Scanning for new setups...")
-    max_slots = 100
-    available_slots = max_slots - len(active_items)
+    max_slots = max_positions
+    available_slots = max(0, max_slots - len(active_items))
+
+    market_status = db.get_market_status() or {}
+    recommended_exposure = float(market_status.get('recommended_exposure', 50))
+    recommended_exposure = min(100.0, max(0.0, recommended_exposure))
+    realized_pnl = sum(
+        float(trade.get('profit_loss', 0) or 0)
+        for trade in db.get_virtual_trade_history()
+    )
+    account_equity = max(0.0, initial_capital + realized_pnl)
+    exposure_cap = account_equity * recommended_exposure / 100.0
+    refreshed_portfolio = db.get_virtual_portfolio()
+    committed_capital = sum(
+        float(item.get('AvgPrice', 0) or 0) * int(item.get('Quantity', 0) or 0)
+        for item in refreshed_portfolio
+        if item.get('Ticker', item.get('ticker'))
+    )
+    available_capital = max(0.0, exposure_cap - committed_capital)
     
     if not auto_buy_enabled:
         print("  - ⚠️ 자동매수가 비활성화되어 있어 신규 진입을 건너뜁니다.")
@@ -217,11 +215,13 @@ def execute_virtual_trading_cycle(db_connector):
         if setups and 'items' in setups:
             last_scanned = setups.get('last_scanned_at', '')
             try:
-                # ISO format parse
                 scan_dt = datetime.fromisoformat(last_scanned.replace('Z', '+00:00'))
-                is_recent = (datetime.now(scan_dt.tzinfo) - scan_dt) < timedelta(hours=48)
+                kst = pytz.timezone("Asia/Seoul")
+                if scan_dt.tzinfo is None:
+                    scan_dt = kst.localize(scan_dt)
+                is_recent = (datetime.now(kst) - scan_dt.astimezone(kst)) < timedelta(hours=48)
             except Exception:
-                is_recent = True
+                is_recent = False
                 
             if not is_recent:
                 print("  - ⚠️ 최근 스캔 데이터가 48시간 이상 지났습니다. (스킵)")
@@ -243,8 +243,26 @@ def execute_virtual_trading_cycle(db_connector):
 
                     for b in bought:
                         ticker = b.get('ticker')
-                        price = b.get('current_price', 0)
-                        qty = 10  # 10주 고정 (추후 고도화 가능)
+                        price = float(b.get('currentPrice') or b.get('current_price') or 0)
+                        if price <= 0:
+                            print(f"  - ⚠️ {ticker} 제외: 유효한 진입 가격이 없습니다.")
+                            continue
+
+                        candidate_stop = float(b.get('stop_loss') or 0)
+                        default_stop = price * (1 - stop_loss_pct / 100.0)
+                        stop_price = candidate_stop if 0 < candidate_stop < price else default_stop
+                        qty = calculate_position_size(
+                            entry_price=price,
+                            stop_price=stop_price,
+                            initial_capital=account_equity,
+                            risk_per_trade_pct=risk_per_trade_pct,
+                            available_capital=available_capital,
+                        )
+                        if qty <= 0:
+                            print(f"  - ⚠️ {ticker} 제외: 노출 한도 또는 위험 예산이 부족합니다.")
+                            continue
+
+                        target_price = price * (1 + take_profit_pct / 100.0)
                         
                         db.update_virtual_portfolio_item(
                             ticker=ticker,
@@ -255,8 +273,12 @@ def execute_virtual_trading_cycle(db_connector):
                             factor_score=b.get('score', 0),
                             setup=b.get('ai_summary', ''),
                             spy_entry=spy_entry,
-                            qqq_entry=qqq_entry
+                            qqq_entry=qqq_entry,
+                            is_half_sold=False,
+                            stop_price=stop_price,
+                            target_price=target_price,
                         )
+                        available_capital -= qty * price
                         print(f"  - ✅ 신규 매수: {ticker} ({qty}주 @ ${price:.2f}, Score: {b.get('score', 0)})")
                         send_discord_alert(
                             title=f"🛒 [가상 매매] 신규 매수: {ticker}",

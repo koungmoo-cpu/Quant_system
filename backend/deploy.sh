@@ -41,7 +41,7 @@ gcloud run deploy $SERVICE_NAME \
   --region $REGION \
   --allow-unauthenticated \
   --port 8080 \
-  --set-env-vars GOOGLE_GENAI_API_KEY="$GOOGLE_GENAI_API_KEY"
+  --update-env-vars GOOGLE_GENAI_API_KEY="$GOOGLE_GENAI_API_KEY"
   
 # (참고) 환경변수가 많거나 보안이 중요한 경우 --set-secrets 를 통해 Secret Manager와 연동하는 것을 권장합니다.
 

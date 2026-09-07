@@ -21,3 +21,6 @@ dist/
 
 # Log files
 *.log
+
+# Backtest artifacts
+backend/backtests/output/

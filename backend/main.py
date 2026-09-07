@@ -1,8 +1,11 @@
 from services.db_connector import db
 from typing import List, Dict, Any, Optional
-from fastapi import FastAPI, HTTPException
+import secrets
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from config import settings
 from services.market_data import MarketDataFetcher
 from services.strategy_router import StrategyRouter
@@ -21,6 +24,31 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def protect_state_changing_endpoints(request: Request, call_next):
+    """설정된 경우 쓰기·크론·관리 API를 각각의 서버 키로 보호한다."""
+    path = request.url.path
+    required_key = ""
+    header_name = ""
+
+    if path.startswith("/api/cron/"):
+        required_key = settings.cron_secret
+        header_name = "X-Cron-Secret"
+    elif path.startswith("/api/admin/"):
+        required_key = settings.admin_api_key
+        header_name = "X-Admin-Key"
+    elif request.method not in {"GET", "HEAD", "OPTIONS"}:
+        required_key = settings.api_write_key
+        header_name = "X-API-Key"
+
+    if required_key:
+        supplied_key = request.headers.get(header_name, "")
+        if not secrets.compare_digest(supplied_key, required_key):
+            return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+
+    return await call_next(request)
 
 class BulkRemoveReq(BaseModel):
     tickers: list[str]
@@ -43,6 +71,7 @@ def get_watchlist():
 
 
 @app.get("/api/watchlist/scan")
+@app.get("/api/watchlist/scan-fast")
 def scan_watchlist():
     from services.scanner import fast_pre_filter, master_strategy_analyzer
     from datetime import datetime
@@ -221,7 +250,6 @@ def scan_universe():
                     "targetPrice": round(entry_pivot * 1.15 if entry_pivot else 0, 2),
                     "currentPrice": setup_data.get("currentPrice", 0.0),
                     "entryPivot": round(entry_pivot, 2) if entry_pivot else None,
-                                        "entryPivot": round(entry_pivot, 2) if entry_pivot else None,
                     "score": setup_data.get('score', 0),
                     "earningsDate": get_earnings_date(t),
                     "ret_5d": setup_data.get('ret_5d', 0),
@@ -349,6 +377,7 @@ def get_ai_catalyst_insight(ticker: str):
     }
 
 
+@app.get("/api/analyze/{ticker}")
 @app.get("/api/analyze-fast/{ticker}")
 def analyze_ticker_fast(ticker: str):
     ticker = ticker.upper()
@@ -733,6 +762,7 @@ async def cron_intraday_scan():
             if t in price_map:
                 current_price = price_map[t]
                 item["currentPrice"] = current_price
+                item["current_price"] = current_price
                 
                 entry_pivot = float(item.get("entry_pivot", 0)) if item.get("entry_pivot") else 0
                 if entry_pivot > 0 and current_price >= entry_pivot:
@@ -915,23 +945,28 @@ async def export_trades():
     )
 
 class RiskRulesReq(BaseModel):
-    initial_capital: float
-    risk_per_trade_pct: float
-    stop_loss_pct: float
-    trailing_ma: int
+    initial_capital: Optional[float] = Field(default=None, gt=0)
+    risk_per_trade_pct: Optional[float] = Field(default=None, gt=0, le=100)
+    stop_loss_pct: Optional[float] = Field(default=None, gt=0, lt=100)
+    trailing_ma: Optional[int] = Field(default=None, ge=1, le=250)
+    min_factor_score: Optional[int] = Field(default=None, ge=0, le=20)
+    auto_buy_enabled: Optional[bool] = None
+    auto_sell_enabled: Optional[bool] = None
+    take_profit_pct: Optional[float] = Field(default=None, gt=0, le=1000)
+    trailing_stop_pct: Optional[float] = Field(default=None, ge=0, le=100)
+    max_positions: Optional[int] = Field(default=None, ge=1, le=500)
 
 @app.get("/api/settings/risk-rules")
+@app.get("/api/settings/risk_rules")
 async def get_risk_rules():
     return db.get_risk_rules()
 
 @app.post("/api/settings/risk-rules")
+@app.post("/api/settings/risk_rules")
 async def update_risk_rules(req: RiskRulesReq):
-    db.update_risk_rules({
-        "initial_capital": req.initial_capital,
-        "risk_per_trade_pct": req.risk_per_trade_pct,
-        "stop_loss_pct": req.stop_loss_pct,
-        "trailing_ma": req.trailing_ma
-    })
+    updates = req.model_dump(exclude_none=True)
+    if not db.update_risk_rules(updates):
+        raise HTTPException(status_code=500, detail="Failed to update risk rules")
     return {"status": "success"}
 
 @app.get("/api/market/status")
@@ -1044,8 +1079,8 @@ def cron_virtual_loop():
     """
     from virtual_trading_loop import execute_virtual_trading_cycle
     try:
-        execute_virtual_trading_cycle(db)
-        return {"status": "success", "message": "Virtual trading cycle executed"}
+        result = execute_virtual_trading_cycle(db)
+        return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -1128,8 +1163,8 @@ async def update_virtual_portfolio(req: VirtualPortfolioUpdateReq):
 
 class VirtualCloseReq(BaseModel):
     ticker: str
-    sell_price: float
-    sell_quantity: int
+    sell_price: float = Field(gt=0)
+    sell_quantity: int = Field(ge=1)
     exit_reason: str
     strategy: str
 
@@ -1202,27 +1237,6 @@ async def get_virtual_performance(initial_capital: float = 10000000):
 @app.get("/api/virtual/history")
 async def get_virtual_history():
     return db.get_virtual_trade_history()
-
-# ==========================================
-# Settings (Risk Rules) Endpoints
-# ==========================================
-@app.get("/api/settings/risk_rules")
-async def get_risk_rules():
-    return db.get_risk_rules()
-
-class RiskRulesUpdateReq(BaseModel):
-    min_factor_score: int
-    auto_buy_enabled: bool = False
-    auto_sell_enabled: bool = False
-    take_profit_pct: float = 15.0
-    trailing_stop_pct: float = 70.0
-
-@app.post("/api/settings/risk_rules")
-async def update_risk_rules(req: RiskRulesUpdateReq):
-    success = db.update_risk_rules(req.dict())
-    if success:
-        return {"status": "success"}
-    raise HTTPException(status_code=500, detail="Failed to update risk rules")
 
 if __name__ == "__main__":
     import uvicorn

@@ -145,6 +145,12 @@ if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' |
   API_BASE = 'http://localhost:8000';
 }
 
+const API_WRITE_KEY = import.meta.env.VITE_API_WRITE_KEY || '';
+export const WRITE_HEADERS = {
+  'Content-Type': 'application/json',
+  ...(API_WRITE_KEY ? { 'X-API-Key': API_WRITE_KEY } : {})
+};
+
 export const useStore = create<TradingState>((set, get) => ({
   portfolio: [],
   setPortfolio: (portfolio) => set({ portfolio }),
@@ -218,7 +224,7 @@ export const useStore = create<TradingState>((set, get) => ({
       
       await fetch(`${API_BASE}/api/watchlist/toggle`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: WRITE_HEADERS,
         body: JSON.stringify({ ticker })
       });
       
@@ -357,7 +363,7 @@ export const useStore = create<TradingState>((set, get) => ({
 
       const res = await fetch(`${API_BASE}/api/settings/risk_rules`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: WRITE_HEADERS,
         body: JSON.stringify(payload)
       });
       if (!res.ok) {
@@ -410,7 +416,7 @@ export const useStore = create<TradingState>((set, get) => ({
     try {
       const res = await fetch(`${API_BASE}/api/watchlist/bulk-remove`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: WRITE_HEADERS,
         body: JSON.stringify({ tickers })
       });
       const data = await res.json();
@@ -457,7 +463,7 @@ export const useStore = create<TradingState>((set, get) => ({
     try {
       const res = await fetch(`${API_BASE}/api/portfolio/update`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: WRITE_HEADERS,
         body: JSON.stringify({
           ticker: asset.Ticker,
           quantity: asset.Quantity,
@@ -605,7 +611,7 @@ export const useStore = create<TradingState>((set, get) => ({
     try {
       const res = await fetch(`${API_BASE}/api/virtual/portfolio/update`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: WRITE_HEADERS,
         body: JSON.stringify({
           ticker: asset.Ticker,
           quantity: asset.Quantity,
@@ -634,7 +640,7 @@ export const useStore = create<TradingState>((set, get) => ({
     try {
       const res = await fetch(`${API_BASE}/api/virtual/portfolio/close`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: WRITE_HEADERS,
         body: JSON.stringify({
           ticker,
           sell_price: sellPrice,

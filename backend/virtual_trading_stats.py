@@ -1,5 +1,3 @@
-import pprint
-
 def calculate_performance_stats(history: list) -> dict:
     if not history:
         print("경고: 분석할 거래 기록이 없습니다.")
@@ -28,7 +26,6 @@ def calculate_performance_stats(history: list) -> dict:
         total_profit += profit
         if profit > 0:
             winning_trades += 1
-            total_profit += profit
         else:
             losing_trades += 1
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useStore, OwnedAsset } from '../store/useStore';
+import { useStore, OwnedAsset, WRITE_HEADERS } from '../store/useStore';
 import './PortfolioTable.css';
 
 const PortfolioTable: React.FC = () => {
@@ -22,7 +22,7 @@ const PortfolioTable: React.FC = () => {
       const API_BASE = 'https://ai-stock-backend-108832568469.asia-northeast3.run.app';
       const res = await fetch(`${API_BASE}/api/portfolio/close`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: WRITE_HEADERS,
         body: JSON.stringify({
           ticker: closingAsset.Ticker,
           sell_price: closeForm.sellPrice,

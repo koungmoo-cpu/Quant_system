@@ -1,5 +1,6 @@
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 import pytz
 from typing import List, Dict, Any, Tuple, Optional
 from google.cloud import firestore
@@ -14,11 +15,16 @@ class DBConnector:
             
     def get_risk_rules(self) -> dict:
         default_rules = {
+            "initial_capital": 10000000.0,
+            "risk_per_trade_pct": 1.0,
+            "stop_loss_pct": 5.0,
+            "trailing_ma": 10,
             "min_factor_score": 8,
             "auto_buy_enabled": False,
             "auto_sell_enabled": False,
             "take_profit_pct": 15.0,
-            "trailing_stop_pct": 70.0
+            "trailing_stop_pct": 70.0,
+            "max_positions": 20,
         }
         if not self.db: return default_rules
         try:
@@ -213,24 +219,6 @@ class DBConnector:
             "last_updated": timestamp
         }, merge=True)
 
-    def get_risk_rules(self) -> Dict[str, Any]:
-        if not self.db: return {}
-        doc_ref = self.db.collection('settings').document('risk_rules')
-        doc = doc_ref.get()
-        if doc.exists:
-            return doc.to_dict()
-        return {
-            "initial_capital": 10000000,
-            "risk_per_trade_pct": 1.0,
-            "stop_loss_pct": 5.0,
-            "trailing_ma": 10
-        }
-
-    def update_risk_rules(self, rules: Dict[str, Any]) -> None:
-        if not self.db: return
-        self.db.collection('settings').document('risk_rules').set(rules, merge=True)
-
-
     def save_detected_setups(self, data: Dict[str, Any]) -> None:
         if not self.db: return
         batch = self.db.batch()
@@ -285,9 +273,9 @@ class DBConnector:
         setup: str = "",
         spy_entry: float = 0,
         qqq_entry: float = 0,
-        is_half_sold: bool = False,
-        stop_price: float = 0.0,
-        target_price: float = 0.0
+        is_half_sold: Optional[bool] = None,
+        stop_price: Optional[float] = None,
+        target_price: Optional[float] = None,
     ) -> str:
         if not self.db: return "error: no db"
         try:
@@ -302,10 +290,13 @@ class DBConnector:
                     "setup": setup,
                     "spy_entry": spy_entry,
                     "qqq_entry": qqq_entry,
-                    "is_half_sold": is_half_sold,
-                    "stop_price": stop_price,
-                    "target_price": target_price
                 }
+                if is_half_sold is not None:
+                    data["is_half_sold"] = is_half_sold
+                if stop_price is not None:
+                    data["stop_price"] = stop_price
+                if target_price is not None:
+                    data["target_price"] = target_price
                 if strategy:
                     data["Strategy"] = strategy
                 doc_ref.set(data, merge=True)
@@ -314,6 +305,80 @@ class DBConnector:
             return "success"
         except Exception as e:
             return str(e)
+
+    def update_virtual_position_state(
+        self,
+        ticker: str,
+        *,
+        is_half_sold: Optional[bool] = None,
+        stop_price: Optional[float] = None,
+    ) -> bool:
+        """포지션 수량을 건드리지 않고 청산 상태만 원자적으로 갱신한다."""
+        if not self.db:
+            return False
+        updates = {}
+        if is_half_sold is not None:
+            updates["is_half_sold"] = is_half_sold
+        if stop_price is not None:
+            updates["stop_price"] = stop_price
+        if not updates:
+            return True
+        try:
+            self.db.collection('virtual_portfolio').document(ticker).update(updates)
+            return True
+        except Exception as e:
+            print(f"Error updating virtual position state for {ticker}: {e}")
+            return False
+
+    def acquire_virtual_cycle_lock(self, ttl_seconds: int = 300) -> Optional[str]:
+        """동시에 하나의 가상매매 사이클만 실행되도록 Firestore 락을 획득한다."""
+        if not self.db:
+            return None
+
+        owner = uuid4().hex
+        lock_ref = self.db.collection('settings').document('virtual_cycle_lock')
+        transaction = self.db.transaction()
+        now = datetime.now(timezone.utc)
+
+        @firestore.transactional
+        def acquire(transaction):
+            snapshot = lock_ref.get(transaction=transaction)
+            data = snapshot.to_dict() if snapshot.exists else {}
+            locked_until = data.get("locked_until")
+            if locked_until is not None:
+                if locked_until.tzinfo is None:
+                    locked_until = locked_until.replace(tzinfo=timezone.utc)
+                if locked_until > now:
+                    return False
+            transaction.set(lock_ref, {
+                "owner": owner,
+                "locked_until": now + timedelta(seconds=ttl_seconds),
+                "updated_at": now,
+            })
+            return True
+
+        try:
+            return owner if acquire(transaction) else None
+        except Exception as e:
+            print(f"Error acquiring virtual cycle lock: {e}")
+            return None
+
+    def release_virtual_cycle_lock(self, owner: str) -> None:
+        if not self.db or not owner:
+            return
+        lock_ref = self.db.collection('settings').document('virtual_cycle_lock')
+        transaction = self.db.transaction()
+
+        @firestore.transactional
+        def release(transaction):
+            snapshot = lock_ref.get(transaction=transaction)
+            if snapshot.exists and snapshot.to_dict().get("owner") == owner:
+                transaction.delete(lock_ref)
+
+        try:
+            release(transaction)
+        except Exception as e:
+            print(f"Error releasing virtual cycle lock: {e}")
 
     def add_virtual_trade(self, trade_data: Dict[str, Any]) -> None:
         if not self.db: return
@@ -342,4 +407,3 @@ class DBConnector:
         return [doc.to_dict() for doc in docs]
 
 db = DBConnector()
-
