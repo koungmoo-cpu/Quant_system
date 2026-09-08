@@ -136,7 +136,7 @@ const PortfolioTable: React.FC = () => {
 
       <div className="portfolio-header">
         <h2>My Portfolio 💼</h2>
-        <div style={{display: 'flex', gap: '10px'}}>
+        <div className="portfolio-header-actions">
           <button className="export-btn" onClick={handleExport} style={{background: '#10b981', color: 'white', border: 'none', padding: '8px 16px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold'}}>⬇️ 엑셀(CSV) 다운로드</button>
           <button className="add-btn" onClick={handleAdd} disabled={isAdding}>+ Add Asset</button>
         </div>
@@ -160,7 +160,7 @@ const PortfolioTable: React.FC = () => {
         </div>
       </div>
 
-      <div style={{ overflowX: 'auto', width: '100%' }}>
+      <div className="table-scroll" role="region" aria-label="실전 포트폴리오 표" tabIndex={0}>
         <table className="portfolio-table">
           <thead>
             <tr>

@@ -91,7 +91,7 @@ const VirtualTrading: React.FC = () => {
   const paginatedHistory = (virtualHistory || []).slice(historyStartIndex, historyStartIndex + ITEMS_PER_PAGE);
 
   return (
-    <div className="portfolio-container" style={{ marginTop: '20px' }}>
+    <div className="portfolio-container virtual-trading-container">
       
       {/* 0. Quick Filter Bar */}
       <div className="quick-filter-bar" style={{ backgroundColor: '#ffffff', padding: '24px', borderRadius: '12px', marginBottom: '24px', display: 'flex', flexDirection: 'column', gap: '20px', boxShadow: '0 4px 6px rgba(0,0,0,0.05)', border: '1px solid #e5e7eb' }}>
@@ -99,7 +99,7 @@ const VirtualTrading: React.FC = () => {
           ⚙️ 자동 매매 및 필터 설정
         </h3>
         
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+        <div className="trade-settings-grid">
           {/* 매수 설정 */}
           <div style={{ padding: '16px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
@@ -150,7 +150,7 @@ const VirtualTrading: React.FC = () => {
       {/* 1. 성과 요약 (Performance Stats) */}
       <div className="perf-container" style={{ marginBottom: '30px' }}>
         <div className="perf-header">
-          <h2>프워드 테스트 (가상 매매) 성과 🧪</h2>
+          <h2>포워드 테스트 (가상 매매) 성과 🧪</h2>
           <div className="capital-input-group">
             <label>초기 투자금(₩):</label>
             <input type="number" value={initialCapital} onChange={e => setInitialCapital(Number(e.target.value) || 0)} step="1000000" />
@@ -197,7 +197,7 @@ const VirtualTrading: React.FC = () => {
         <span className="summary-item">평가 손익: <span className={totalUnrealizedProfit >= 0 ? 'profit-text' : 'loss-text'}>${totalUnrealizedProfit.toLocaleString()}</span></span>
       </div>
 
-      <div style={{ overflowX: 'auto', width: '100%', marginBottom: '20px' }}>
+      <div className="table-scroll virtual-table-scroll" role="region" aria-label="가상 포트폴리오 표" tabIndex={0}>
         <table className="portfolio-table">
           <thead>
             <tr>
@@ -285,7 +285,7 @@ const VirtualTrading: React.FC = () => {
         <h2>Virtual Trade History (종료된 매매 내역)</h2>
       </div>
 
-      <div style={{ overflowX: 'auto', width: '100%' }}>
+      <div className="table-scroll" role="region" aria-label="가상 거래 내역 표" tabIndex={0}>
         <table className="portfolio-table">
           <thead>
             <tr>
@@ -353,7 +353,7 @@ const VirtualTrading: React.FC = () => {
 
       {closingAsset && (
         <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
-          <div className="modal-content" style={{ backgroundColor: 'white', padding: '24px', borderRadius: '8px', width: '400px' }}>
+          <div className="modal-content" style={{ backgroundColor: 'white', padding: '24px', borderRadius: '8px', width: '400px', maxWidth: 'calc(100% - 24px)' }}>
             <h3>{closingAsset.Ticker} 가상 매도</h3>
             <div style={{ marginBottom: '12px' }}>
               <label>매도 가격 ($)</label>

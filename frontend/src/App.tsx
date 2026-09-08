@@ -147,15 +147,14 @@ function App() {
   };
 
   return (
-    <div className="app-container" style={{ paddingBottom: '80px' }}>
-      <header className="header" style={{ position: 'relative', marginBottom: '16px' }}>
+    <div className="app-container">
+      <header className="header">
         <h1>AI Stock Trading Dashboard</h1>
         <p>Minervini & Qullamaggie AI Agent</p>
         <button 
           className="help-icon-btn" 
           onClick={() => setIsPlaybookOpen(true)}
           title="실전 매매 매뉴얼 보기"
-          style={{ position: 'absolute', top: '10px', right: '10px', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer' }}
         >
           ❓
         </button>
@@ -210,14 +209,14 @@ function App() {
           
 
           {analyzedResult && (
-            <div className="analyzed-result-container" style={{ marginBottom: '24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ backgroundColor: '#fef08a', color: '#854d0e', padding: '6px 12px', borderRadius: '16px', fontSize: '0.9rem', fontWeight: 'bold' }}>
+            <div className="analyzed-result-container">
+              <div className="result-heading">
+                <span className="result-label">
                   🔍 개별 종목 분석 결과
                 </span>
                 <button 
                   onClick={() => setAnalyzedResult(null)} 
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '1rem' }}
+                  className="result-close-btn"
                 >
                   ✕ 닫기
                 </button>
@@ -227,13 +226,13 @@ function App() {
           )}
 
           <div className="detected-container">
-            <div style={{ textAlign: 'center', marginBottom: '20px' }}>
-              <span style={{ backgroundColor: '#e0e7ff', color: '#4338ca', padding: '6px 12px', borderRadius: '16px', fontSize: '0.9rem', fontWeight: 'bold' }}>
+            <div className="detected-heading">
+              <span>
                 🎯 S&P 500 포착 종목 (최근 완료: {detectedSetups?.last_scanned_at || scanTimestamp || '이력 없음'})
               </span>
             </div>
             
-            <div className="stock-list" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="stock-list">
               {paginatedScanner.length > 0 ? (
                 paginatedScanner.map((item: any, idx: number) => (
                   <StockCard key={`scanner-${item.ticker}-${idx}`} stock={item} />
@@ -266,33 +265,31 @@ function App() {
         </div>
       ) : (
         <div className="my-space-view">
-          <div className="tabs" style={{ justifyContent: 'center' }}>
+          <div className="tabs" role="tablist" aria-label="마이 스페이스 메뉴">
             <button className={mySpaceTab === 'WATCHLIST' ? 'active' : ''} onClick={() => setMySpaceTab('WATCHLIST')}>⭐ 즐겨찾기</button>
             <button className={mySpaceTab === 'PORTFOLIO' ? 'active' : ''} onClick={() => setMySpaceTab('PORTFOLIO')}>💼 실전 포트폴리오</button>
-            <button className={mySpaceTab === 'VIRTUAL' ? 'active' : ''} onClick={() => setMySpaceTab('VIRTUAL')}>🧪 가상 매매 (프워드)</button>
+            <button className={mySpaceTab === 'VIRTUAL' ? 'active' : ''} onClick={() => setMySpaceTab('VIRTUAL')}>🧪 가상 매매 (포워드)</button>
             <button className={mySpaceTab === 'STATISTICS' ? 'active' : ''} onClick={() => setMySpaceTab('STATISTICS')}>📈 성과 요약</button>
           </div>
 
           {mySpaceTab === 'WATCHLIST' && (
              <>
-               <div style={{ textAlign: 'center', marginBottom: '16px' }}>
+               <div className="watchlist-scan-section">
                  <button 
                    onClick={runGlobalScan} 
                    disabled={isScanning || isAnalyzing}
                    className="scan-btn"
-                   style={{ marginBottom: '12px' }}
                  >
                    {isScanning ? '⏳ 관심종목 스캔 중...' : '🔍 관심종목 전체 스캔'}
                  </button>
-                 <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
+                 <div className="scan-timestamp">
                    🕒 전체 스캔 업데이트: {scanTimestamp || '이력 없음'}
                  </div>
                </div>
-               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', padding: '0 8px' }}>
-                 <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: 'bold' }}>
+               <div className="watchlist-toolbar">
+                 <label className="select-all-label">
                    <input 
                      type="checkbox" 
-                     style={{ transform: 'scale(1.3)', cursor: 'pointer' }}
                      checked={paginatedWatchlist.length > 0 && paginatedWatchlist.every(s => selectedWatchlistItems.has(s.ticker))}
                      onChange={handleSelectAll}
                    />
@@ -300,7 +297,7 @@ function App() {
                  </label>
                  {selectedWatchlistItems.size > 0 && (
                    <button 
-                     style={{ backgroundColor: '#ef4444', color: 'white', border: 'none', padding: '6px 16px', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 2px 4px rgba(239,68,68,0.2)' }}
+                     className="bulk-remove-btn"
                      onClick={handleBulkRemove}
                    >
                      선택 항목 제거 ({selectedWatchlistItems.size}개) 🗑️
@@ -310,16 +307,15 @@ function App() {
                <div className="stock-list">
                   {paginatedWatchlist.length > 0 ? (
                     paginatedWatchlist.map(stock => (
-                      <div key={stock.ticker} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
-                        <div style={{ paddingTop: '22px', paddingLeft: '4px' }}>
+                      <div key={stock.ticker} className="watchlist-card-row">
+                        <div className="watchlist-checkbox">
                           <input 
                             type="checkbox" 
-                            style={{ transform: 'scale(1.4)', cursor: 'pointer' }}
                             checked={selectedWatchlistItems.has(stock.ticker)}
                             onChange={(e) => handleSelectItem(stock.ticker, e.target.checked)}
                           />
                         </div>
-                        <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="watchlist-card-content">
                           <StockCard stock={stock} />
                         </div>
                       </div>
@@ -377,7 +373,7 @@ function App() {
           onClick={() => setMainView('MY_SPACE')}
         >
           <span style={{fontSize: '1.2rem'}}>💼</span>
-          <span>마이스페이스</span>
+          <span>마이 스페이스</span>
         </button>
       </div>
     </div>

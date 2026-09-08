@@ -127,46 +127,37 @@ const StockCard: React.FC<Props> = ({ stock }) => {
         {/* === 좌측/모바일 상단: 기본 정보 === */}
         <div className="stock-info">
           <div className="ticker-row">
-            <span className="ticker">
+            <div className="ticker-main">
               <span className="star-toggle" onClick={handleToggle}>
                 {isStarred ? '⭐' : '☆'}
               </span>
-              {' '}{displayStock.ticker}
+              <span className="ticker-symbol">{displayStock.ticker}</span>
               
               <button 
                 onClick={handleBuy} 
-                style={{
-                  marginLeft: '8px',
-                  padding: '4px 10px',
-                  fontSize: '0.8rem',
-                  backgroundColor: '#10b981',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                  fontWeight: 'bold'
-                }}
+                className="quick-buy-btn"
                 title="포트폴리오에 바로 담기"
               >
                 💼 Buy
               </button>
-
+            </div>
+            <div className="signal-meta">
               {displayStock.is_new === true ? (
-                <span style={{ marginLeft: '8px', padding: '0.125rem 0.5rem', fontSize: '0.75rem', fontWeight: 700, borderRadius: '9999px', backgroundColor: 'rgba(244, 63, 94, 0.2)', color: '#f43f5e', border: '1px solid rgba(244, 63, 94, 0.3)', animation: 'pulse 2s infinite' }}>
+                <span className="freshness-badge is-new">
                   🔥 NEW
                 </span>
               ) : (
-                <span style={{ marginLeft: '8px', padding: '0.125rem 0.5rem', fontSize: '0.75rem', fontWeight: 500, borderRadius: '9999px', backgroundColor: 'rgba(51, 65, 85, 0.5)', color: '#cbd5e1', border: '1px solid #475569' }}>
+                <span className="freshness-badge">
                   ⏳ {displayStock.streak_days || 2}일차
                 </span>
               )}
 
               {displayStock.score !== undefined && displayStock.score > 0 && (
-                <span style={{ marginLeft: '10px', fontSize: '0.85rem', padding: '2px 8px', backgroundColor: displayStock.score >= 15 ? '#fef08a' : '#f1f5f9', color: displayStock.score >= 15 ? '#854d0e' : '#475569', borderRadius: '12px', fontWeight: 'bold', boxShadow: displayStock.score >= 15 ? '0 0 8px rgba(250, 204, 21, 0.6)' : 'none' }}>
+                <span className={`score-badge ${displayStock.score >= 15 ? 'is-strong' : ''}`}>
                   {displayStock.score >= 15 ? '🔥 ' : ''}🏆 {displayStock.score}/20
                 </span>
               )}
-            </span>
+            </div>
             <span className="action-badge mobile-only" style={{ backgroundColor: getActionColor(displayStock.action) }}>
               {displayStock.action}
             </span>

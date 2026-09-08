@@ -5,6 +5,12 @@ body {
   color: #111827;
 }
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 .app-container {
   max-width: 800px;
   margin: 0 auto;
@@ -161,7 +167,9 @@ body {
 /* 1. Header margins (reduce padding for faster first-screen access) */
 .app-container {
   max-width: 900px;
-  padding: 16px 12px;
+  width: 100%;
+  padding: 14px 12px calc(84px + env(safe-area-inset-bottom, 0px));
+  overflow-x: clip;
 }
 
 @media (min-width: 640px) {
@@ -171,10 +179,33 @@ body {
 }
 
 .header {
+  position: relative;
   margin-bottom: 20px;
+  padding: 0 44px;
 }
 .header h1 {
-  font-size: 1.5rem;
+  font-size: clamp(1.22rem, 6vw, 1.5rem);
+  line-height: 1.2;
+}
+
+.header p {
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.help-icon-btn {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 1.35rem;
+  cursor: pointer;
 }
 @media (min-width: 640px) {
   .header h1 {
@@ -204,6 +235,15 @@ body {
   max-width: 500px;
   gap: 8px;
   margin: 0 auto;
+}
+
+.search-form input {
+  min-width: 0;
+}
+
+.analyze-btn {
+  min-height: 44px;
+  padding: 0 14px;
 }
 
 .scan-btn {
@@ -241,6 +281,9 @@ body {
   border-bottom: 1px solid #e5e7eb;
   -ms-overflow-style: none;  /* IE and Edge */
   scrollbar-width: none;  /* Firefox */
+  justify-content: flex-start;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
 }
 
 /* Hide scrollbar for Chrome, Safari and Opera */
@@ -249,10 +292,12 @@ body {
 }
 
 .tabs button {
+  min-height: 44px;
   padding: 8px 14px;
   white-space: nowrap;
   flex-shrink: 0;
   font-size: 0.85rem;
+  scroll-snap-align: start;
 }
 
 @media (min-width: 640px) {
@@ -272,10 +317,15 @@ body {
   gap: 12px;
 }
 
+.stock-list > .stock-card,
+.watchlist-card-content > .stock-card {
+  margin-bottom: 0;
+}
+
 
 /* 5. Main View Segmented Control (Desktop) */
 .main-nav-segmented {
-  display: flex;
+  display: none;
   margin-bottom: 24px;
   background-color: #f1f5f9;
   border-radius: 8px;
@@ -288,20 +338,17 @@ body {
 
 @media (min-width: 640px) {
   .main-nav-segmented {
-  display: flex;
-  margin-bottom: 24px;
-  background-color: #f1f5f9;
-  border-radius: 8px;
-  padding: 4px;
-  position: sticky;
-  top: 0;
-  z-index: 100;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-}
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
 }
 
 .main-nav-segmented button {
-  padding: 12px 24px;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 16px;
   border: 2px solid transparent;
   background-color: white;
   border-radius: 30px;
@@ -333,6 +380,10 @@ body {
   margin-bottom: 24px;
   color: white;
   box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+}
+
+.market-status-banner > div:last-child {
+  min-width: 0;
 }
 
 .market-status-banner h3 {
@@ -378,10 +429,10 @@ body {
   border-top: 1px solid #e5e7eb;
   display: flex;
   justify-content: space-around;
-  padding: 8px 0;
+  gap: 8px;
+  padding: 7px 12px max(7px, env(safe-area-inset-bottom));
   box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
   z-index: 1000;
-  padding-bottom: env(safe-area-inset-bottom, 8px);
 }
 
 @media (min-width: 640px) {
@@ -400,10 +451,201 @@ body {
   color: #6b7280;
   font-size: 0.75rem;
   font-weight: 500;
-  padding: 8px 24px;
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 12px;
   cursor: pointer;
   border-radius: 8px;
   transition: all 0.2s;
+}
+
+.analyzed-result-container {
+  margin-bottom: 20px;
+}
+
+.result-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.result-label,
+.detected-heading span {
+  padding: 6px 12px;
+  border-radius: 16px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.result-label {
+  background: #fef08a;
+  color: #854d0e;
+}
+
+.result-close-btn {
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.detected-heading {
+  margin-bottom: 16px;
+  text-align: center;
+}
+
+.detected-heading span {
+  display: inline-block;
+  max-width: 100%;
+  background: #e0e7ff;
+  color: #4338ca;
+  overflow-wrap: anywhere;
+}
+
+.watchlist-scan-section {
+  margin-bottom: 16px;
+  text-align: center;
+}
+
+.watchlist-scan-section .scan-btn {
+  margin-bottom: 10px;
+}
+
+.scan-timestamp {
+  color: #64748b;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.watchlist-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 0 4px;
+}
+
+.select-all-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.select-all-label input,
+.watchlist-checkbox input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.bulk-remove-btn {
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #ef4444;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 2px 4px rgba(239, 68, 68, 0.2);
+  cursor: pointer;
+}
+
+.watchlist-card-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.watchlist-checkbox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-height: 56px;
+  flex: 0 0 28px;
+}
+
+.watchlist-card-content {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 420px) {
+  .search-form {
+    gap: 6px;
+  }
+
+  .search-form input {
+    padding: 11px 10px;
+    font-size: 0.9rem;
+  }
+
+  .analyze-btn {
+    padding: 0 10px;
+    font-size: 0.82rem;
+  }
+
+  .market-status-banner {
+    gap: 11px;
+    padding: 13px 14px;
+    margin-bottom: 18px;
+  }
+
+  .market-status-banner h3 {
+    font-size: 1rem;
+  }
+
+  .market-status-banner p {
+    font-size: 0.82rem;
+  }
+
+  .status-indicator {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 20px;
+  }
+
+  .watchlist-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .bulk-remove-btn {
+    width: 100%;
+  }
+
+  .no-data {
+    min-height: 150px;
+    padding: 30px 16px !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.55;
+  }
+
+  .pagination {
+    gap: 8px;
+    margin-top: 20px;
+  }
+
+  .page-btn {
+    min-height: 42px;
+    padding: 8px 12px;
+  }
 }
 
 .mobile-bottom-nav button.active {

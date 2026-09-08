@@ -1,0 +1,78 @@
+.sector-heatmap {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 18px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #1e293b;
+}
+
+.sector-heatmap h3 {
+  margin: 0 0 12px;
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+.sector-heatmap h3 span {
+  color: #cbd5e1;
+  font-size: 0.85em;
+}
+
+.sector-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sector-cell {
+  min-width: 0;
+  min-height: 64px;
+  padding: 9px 6px;
+  border-radius: 6px;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  transition: transform 0.2s ease;
+}
+
+.sector-name {
+  margin-bottom: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.sector-return {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+@media (min-width: 480px) {
+  .sector-grid {
+    grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+    gap: 8px;
+  }
+}
+
+@media (min-width: 640px) {
+  .sector-heatmap {
+    margin-bottom: 24px;
+    padding: 16px;
+  }
+
+  .sector-heatmap h3 {
+    margin-bottom: 16px;
+    font-size: 1.1rem;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sector-cell:hover {
+    transform: translateY(-2px) scale(1.02);
+  }
+}
