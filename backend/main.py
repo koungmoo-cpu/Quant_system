@@ -646,8 +646,8 @@ async def get_sectors():
 
 @app.get("/api/cron/daily-scan")
 async def cron_daily_scan():
+    """시장 상태와 전체 셋업 스캔을 한 번에 갱신하는 일일 작업."""
     try:
-        # Update market trend
         from services.market_data import MarketDataFetcher
         from datetime import datetime
         import pytz
@@ -657,33 +657,23 @@ async def cron_daily_scan():
         now_str = datetime.now(pytz.timezone('Asia/Seoul')).strftime("%Y-%m-%d %H:%M:%S")
         db.update_market_status(status, exposure, now_str)
 
-        # scan_universe 로직 재사용
-        scan_res = scan_universe()
-        results = scan_res.get("results", [])
-        
-        # BUY 셋업 종목 필터링
-        buy_list = [r for r in results if r["action"] == "BUY" and r["score"] >= 15]
-        
-        if buy_list:
-            description = f"오늘의 최상위(15점 이상) BUY 셋업 종목이 {len(buy_list)}개 발견되었습니다."
-            fields = []
-            for item in buy_list[:10]: # 최대 10개만
-                fields.append({
-                    "name": f"🚀 {item['ticker']} (Score: {item['score']}/20)",
-                    "value": f"전략: {item['strategy']}\n진입가: ${item['entryPivot']}\n손절가: ${item['stopLoss']}",
-                    "inline": False
-                })
-            
-        # 가상 매매 루프 자동 실행
-        from virtual_trading_loop import execute_virtual_trading_cycle
-        try:
-            execute_virtual_trading_cycle(db)
-        except Exception as e:
-            print(f"Error executing virtual trading cycle after daily scan: {e}")
-            
-        return {"status": "success", "found": len(buy_list)}
-    except Exception as e:
+        # 저장까지 수행하는 전체 스캔을 호출한다. scan_universe()만 호출하면
+        # 결과가 Firestore에 기록되지 않아 대시보드 시간이 갱신되지 않는다.
+        scan_result = cron_scan_sp500()
+        scan_data = scan_result.get("data", {})
+        buy_list = [
+            item for item in scan_data.get("items", [])
+            if item.get("signal") == "BUY" and int(item.get("score", 0)) >= 15
+        ]
 
+        return {
+            "status": "success",
+            "found": len(buy_list),
+            "last_scanned_at": scan_data.get("last_scanned_at"),
+            "market_status": status,
+            "recommended_exposure": exposure,
+        }
+    except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -1070,7 +1060,8 @@ def cron_scan_sp500():
             
         return {"status": "success", "data": schema_data}
     except Exception as e:
-        return {"status": "error", "message": str(e)}
+        # Scheduler가 실패를 성공(HTTP 200)으로 오인하지 않도록 5xx를 반환한다.
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/scan/detected")
 async def get_scan_detected():
