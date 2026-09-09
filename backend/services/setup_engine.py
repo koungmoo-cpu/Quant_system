@@ -97,6 +97,17 @@ def _breakout_state(latest: pd.Series, pivot: float, near_pct: float = 0.05) -> 
     return "WAIT"
 
 
+def intraday_breakout_state(current_price: float, pivot: float, near_pct: float = 0.05) -> str:
+    """Re-evaluate a qualified setup against its pivot using the latest price."""
+    if current_price <= 0 or pivot <= 0:
+        return "WAIT"
+    if current_price >= pivot:
+        return "BUY"
+    if current_price >= pivot * (1 - near_pct):
+        return "WATCH"
+    return "WAIT"
+
+
 def detect_ep(data: pd.DataFrame) -> SetupResult | None:
     latest = data.iloc[-1]
     previous = data.iloc[-2]

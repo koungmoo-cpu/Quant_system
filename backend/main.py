@@ -683,6 +683,7 @@ async def cron_intraday_scan():
         from datetime import datetime
         import pytz
         import yfinance as yf
+        from services.setup_engine import intraday_breakout_state
                 
         # 1. Fetch portfolio
         res_portfolio = await get_portfolio()
@@ -760,9 +761,11 @@ async def cron_intraday_scan():
                 item["current_price"] = current_price
                 
                 entry_pivot = float(item.get("entry_pivot", 0)) if item.get("entry_pivot") else 0
-                if entry_pivot > 0 and current_price >= entry_pivot:
-                    item["signal"] = "BUY"
-                    item["action"] = "BUY"
+                previous_signal = item.get("signal", item.get("action", "WAIT"))
+                current_signal = intraday_breakout_state(current_price, entry_pivot)
+                item["signal"] = current_signal
+                item["action"] = current_signal
+                if current_signal == "BUY" and previous_signal != "BUY":
                     fields.append({
                         "name": f"🚀 [신규포착] {t} 진입가 돌파!",
                         "value": f"현재가: **${current_price:.2f}** >= 진입가: ${entry_pivot:.2f}\n전략: {item.get('strategy', 'N/A')}",

@@ -8,6 +8,7 @@ from services.setup_engine import (
     detect_pullback,
     detect_vcp,
     evaluate_latest_setup,
+    intraday_breakout_state,
 )
 from services.scanner import is_momentum_growth_stock
 
@@ -144,3 +145,11 @@ def test_backtest_ep_is_a_single_day_event_without_three_day_streak():
 
     assert signals["is_ep"].sum() == 1.0
     assert signals["is_ep"].iloc[-1] == 1.0
+
+
+def test_intraday_signal_moves_both_directions_around_pivot():
+    assert intraday_breakout_state(94.99, 100.0) == "WAIT"
+    assert intraday_breakout_state(95.0, 100.0) == "WATCH"
+    assert intraday_breakout_state(99.99, 100.0) == "WATCH"
+    assert intraday_breakout_state(100.0, 100.0) == "BUY"
+    assert intraday_breakout_state(99.0, 100.0) == "WATCH"
