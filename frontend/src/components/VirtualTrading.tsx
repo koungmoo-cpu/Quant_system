@@ -28,6 +28,7 @@ const VirtualTrading: React.FC = () => {
   const [isAdding, setIsAdding] = useState(false);
   const [editForm, setEditForm] = useState<OwnedAsset | null>(null);
   const [initialCapital, setInitialCapital] = useState<number>(10000000);
+  const [entryScoreDraft, setEntryScoreDraft] = useState<number>(minFactorScore);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [historyPage, setHistoryPage] = useState(1);
@@ -39,6 +40,18 @@ const VirtualTrading: React.FC = () => {
     fetchVirtualHistory();
     fetchRiskRules();
   }, [fetchVirtualPortfolio, fetchVirtualPerformance, fetchVirtualHistory, initialCapital, fetchRiskRules]);
+
+  useEffect(() => {
+    setEntryScoreDraft(minFactorScore);
+  }, [minFactorScore]);
+
+  const saveEntryScore = (score: number) => {
+    const normalizedScore = Math.min(20, Math.max(0, Math.round(score)));
+    setEntryScoreDraft(normalizedScore);
+    if (normalizedScore !== minFactorScore) {
+      void updateRiskRules({ min_factor_score: normalizedScore });
+    }
+  };
 
   const handleCloseInit = (asset: OwnedAsset) => {
     setClosingAsset(asset);
@@ -114,8 +127,23 @@ const VirtualTrading: React.FC = () => {
             
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <label style={{ fontSize: '0.9rem', color: '#475569', minWidth: '110px' }}>최소 진입 점수:</label>
-              <input type="range" min="0" max="20" value={minFactorScore} onChange={(e) => updateRiskRules({ min_factor_score: Number(e.target.value) })} style={{ flex: 1 }} />
-              <span style={{ backgroundColor: '#10b981', color: 'white', padding: '2px 8px', borderRadius: '12px', fontSize: '0.85rem', fontWeight: 'bold' }}>{minFactorScore}점</span>
+              <input
+                type="range"
+                min="0"
+                max="20"
+                step="1"
+                value={entryScoreDraft}
+                aria-label="자동매수 최소 진입 점수"
+                onChange={(e) => setEntryScoreDraft(Number(e.target.value))}
+                onPointerUp={(e) => saveEntryScore(Number(e.currentTarget.value))}
+                onKeyUp={(e) => saveEntryScore(Number(e.currentTarget.value))}
+                onBlur={(e) => saveEntryScore(Number(e.currentTarget.value))}
+                style={{ flex: 1 }}
+              />
+              <span style={{ backgroundColor: '#10b981', color: 'white', padding: '2px 8px', borderRadius: '12px', fontSize: '0.85rem', fontWeight: 'bold' }}>{entryScoreDraft}점</span>
+            </div>
+            <div style={{ marginTop: '8px', fontSize: '0.78rem', color: '#64748b' }}>
+              0~20점에서 선택할 수 있으며, 슬라이더를 놓으면 다음 자동매매 주기부터 적용됩니다.
             </div>
           </div>
 
