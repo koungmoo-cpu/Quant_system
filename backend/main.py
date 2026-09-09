@@ -1141,20 +1141,50 @@ class VirtualPortfolioUpdateReq(BaseModel):
     strategy: Optional[str] = None
     factor_score: Optional[float] = 0.0
     setup: Optional[str] = ""
-    is_half_sold: Optional[bool] = False
-    stop_price: Optional[float] = 0.0
-    target_price: Optional[float] = 0.0
+    is_half_sold: Optional[bool] = None
+    stop_price: Optional[float] = None
+    target_price: Optional[float] = None
 
 @app.post("/api/virtual/portfolio/update")
 async def update_virtual_portfolio(req: VirtualPortfolioUpdateReq):
+    from services.trading_rules import build_position_risk_levels
+
     prices = market_fetcher.get_historical_prices(req.purchaseDate)
     spy_entry = prices.get("SPY", 0.0)
     qqq_entry = prices.get("QQQ", 0.0)
 
+    stop_price = req.stop_price
+    target_price = req.target_price
+    is_half_sold = req.is_half_sold
+    if req.quantity > 0 and req.avgPrice > 0:
+        risk_rules = db.get_risk_rules()
+        existing = next(
+            (item for item in db.get_virtual_portfolio() if item.get("Ticker") == req.ticker),
+            {},
+        )
+        existing_stop = float(existing.get("stop_price") or 0)
+        requested_stop = stop_price if stop_price and stop_price > 0 else None
+        calculated_stop, default_target = build_position_risk_levels(
+            entry_price=req.avgPrice,
+            stop_loss_pct=float(risk_rules.get("stop_loss_pct", 5.0)),
+            take_profit_pct=float(risk_rules.get("take_profit_pct", 15.0)),
+            candidate_stop=requested_stop,
+        )
+        # API 호출에서 손절가를 생략한 기존 포지션은 상승한 트레일링 상태를 보존한다.
+        stop_price = existing_stop if requested_stop is None and existing_stop > 0 else calculated_stop
+        existing_target = float(existing.get("target_price") or 0)
+        target_price = (
+            target_price if target_price and target_price > req.avgPrice
+            else existing_target if existing_target > req.avgPrice
+            else default_target
+        )
+        if is_half_sold is None:
+            is_half_sold = bool(existing.get("is_half_sold", False))
+
     result = db.update_virtual_portfolio_item(
         req.ticker, req.quantity, req.avgPrice, req.purchaseDate, 
         req.strategy, req.factor_score, req.setup, spy_entry, qqq_entry,
-        req.is_half_sold, req.stop_price, req.target_price
+        is_half_sold, stop_price, target_price
     )
     if result == "success":
         return {"status": "success"}

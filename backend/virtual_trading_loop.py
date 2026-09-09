@@ -3,9 +3,17 @@ from datetime import datetime, timedelta
 import pytz
 
 try:
-    from services.trading_rules import TrailingStopSystem, calculate_position_size
+    from services.trading_rules import (
+        TrailingStopSystem,
+        build_position_risk_levels,
+        calculate_position_size,
+    )
 except ImportError:  # 프로젝트 루트에서 backend 패키지로 실행하는 경우
-    from backend.services.trading_rules import TrailingStopSystem, calculate_position_size
+    from backend.services.trading_rules import (
+        TrailingStopSystem,
+        build_position_risk_levels,
+        calculate_position_size,
+    )
 
 
 # ======================================================================
@@ -101,11 +109,26 @@ def _execute_virtual_trading_cycle(db_connector):
             entry_price = float(item.get('AvgPrice', 100))
             quantity = int(item.get('Quantity', 10))
             current_price = current_prices.get(ticker, entry_price) # 조회 실패시 진입가 유지
+
+            stored_stop = float(item.get('stop_price') or 0)
+            stop_price, target_price = build_position_risk_levels(
+                entry_price=entry_price,
+                stop_loss_pct=stop_loss_pct,
+                take_profit_pct=take_profit_pct,
+                candidate_stop=None,
+            )
+            # 초기 진입 이후에는 손절선이 본전 또는 수익 구간까지 올라갈 수 있다.
+            # 이미 저장된 트레일링 상태는 진입가와 비교해 폐기하지 않는다.
+            if stored_stop > 0:
+                stop_price = stored_stop
+            stored_target = float(item.get('target_price') or 0)
+            if stored_target > entry_price:
+                target_price = stored_target
             
             system = TrailingStopSystem(entry_price=entry_price, quantity=quantity, take_profit_pct=take_profit_pct, trailing_stop_pct=trailing_stop_pct)
             # Restore state
             system.is_half_sold = item.get('is_half_sold', False)
-            system.stop_price = float(item.get('stop_price', entry_price * 0.95))
+            system.stop_price = stop_price
             
             action = system.update(current_price)
             
@@ -152,7 +175,7 @@ def _execute_virtual_trading_cycle(db_connector):
                     qqq_entry=item.get('qqq_entry', 0),
                     is_half_sold=system.is_half_sold if remaining > 0 else None,
                     stop_price=system.stop_price if remaining > 0 else None,
-                    target_price=item.get('target_price'),
+                    target_price=target_price,
                 )
                 
                 if remaining > 0:
@@ -191,6 +214,7 @@ def _execute_virtual_trading_cycle(db_connector):
                     ticker,
                     is_half_sold=system.is_half_sold,
                     stop_price=system.stop_price,
+                    target_price=target_price,
                 )
                 
     else:
@@ -267,9 +291,12 @@ def _execute_virtual_trading_cycle(db_connector):
                             print(f"  - ⚠️ {ticker} 제외: 유효한 진입 가격이 없습니다.")
                             continue
 
-                        candidate_stop = float(b.get('stop_loss') or 0)
-                        default_stop = price * (1 - stop_loss_pct / 100.0)
-                        stop_price = candidate_stop if 0 < candidate_stop < price else default_stop
+                        stop_price, target_price = build_position_risk_levels(
+                            entry_price=price,
+                            stop_loss_pct=stop_loss_pct,
+                            take_profit_pct=take_profit_pct,
+                            candidate_stop=float(b.get('stop_loss') or 0),
+                        )
                         qty = calculate_position_size(
                             entry_price=price,
                             stop_price=stop_price,
@@ -281,8 +308,6 @@ def _execute_virtual_trading_cycle(db_connector):
                             print(f"  - ⚠️ {ticker} 제외: 노출 한도 또는 위험 예산이 부족합니다.")
                             continue
 
-                        target_price = price * (1 + take_profit_pct / 100.0)
-                        
                         db.update_virtual_portfolio_item(
                             ticker=ticker,
                             quantity=qty,

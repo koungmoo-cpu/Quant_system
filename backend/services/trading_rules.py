@@ -1,6 +1,27 @@
 """외부 데이터나 저장소에 의존하지 않는 가상매매 규칙."""
 
 
+def build_position_risk_levels(
+    *,
+    entry_price: float,
+    stop_loss_pct: float,
+    take_profit_pct: float,
+    candidate_stop: float | None = None,
+) -> tuple[float, float]:
+    """진입가를 기준으로 유효한 초기 손절가와 1차 목표가를 반환한다."""
+    if entry_price <= 0:
+        raise ValueError("entry_price must be positive")
+
+    default_stop = entry_price * (1 - stop_loss_pct / 100.0)
+    stop_price = (
+        float(candidate_stop)
+        if candidate_stop is not None and 0 < float(candidate_stop) < entry_price
+        else default_stop
+    )
+    target_price = entry_price * (1 + take_profit_pct / 100.0)
+    return stop_price, target_price
+
+
 class TrailingStopSystem:
     def __init__(
         self,
@@ -26,7 +47,7 @@ class TrailingStopSystem:
             return "HOLD"
 
         profit_ratio = (current_price - self.entry_price) / self.entry_price
-        if profit_ratio <= -0.05 and not self.is_half_sold:
+        if current_price <= self.stop_price and not self.is_half_sold:
             return "SELL_ALL"
 
         if profit_ratio >= self.take_profit_pct and not self.is_half_sold:

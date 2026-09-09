@@ -312,6 +312,7 @@ class DBConnector:
         *,
         is_half_sold: Optional[bool] = None,
         stop_price: Optional[float] = None,
+        target_price: Optional[float] = None,
     ) -> bool:
         """포지션 수량을 건드리지 않고 청산 상태만 원자적으로 갱신한다."""
         if not self.db:
@@ -321,6 +322,8 @@ class DBConnector:
             updates["is_half_sold"] = is_half_sold
         if stop_price is not None:
             updates["stop_price"] = stop_price
+        if target_price is not None:
+            updates["target_price"] = target_price
         if not updates:
             return True
         try:

@@ -107,7 +107,7 @@ const VirtualTrading: React.FC = () => {
               <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
                 <input type="checkbox" checked={autoBuyEnabled} onChange={(e) => updateRiskRules({ auto_buy_enabled: e.target.checked })} style={{ width: '18px', height: '18px', marginRight: '8px' }} />
                 <span style={{ fontSize: '0.9rem', color: autoBuyEnabled ? '#10b981' : '#94a3b8', fontWeight: 'bold' }}>
-                  {autoBuyEnabled ? 'ON (최근 48H 신규 종목 매수)' : 'OFF'}
+                  {autoBuyEnabled ? `ON (${minFactorScore}점 이상 + 피벗 돌파 BUY)` : 'OFF'}
                 </span>
               </label>
             </div>
