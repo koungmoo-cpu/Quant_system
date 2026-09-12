@@ -93,9 +93,33 @@ const VirtualTrading: React.FC = () => {
     setEditForm({ Ticker: '', Quantity: 0, AvgPrice: 0, PurchaseDate: new Date().toISOString().split('T')[0], Strategy: 'Virtual', setup: '', factor_score: 0 });
   };
 
-  const totalInvested = virtualPortfolio.reduce((sum, asset) => sum + ((asset.AvgPrice || 0) * (asset.Quantity || 0)), 0);
-  const totalCurrentValue = virtualPortfolio.reduce((sum, asset) => sum + ((asset.CurrentPrice || 0) * (asset.Quantity || 0)), 0);
-  const totalUnrealizedProfit = totalCurrentValue - totalInvested;
+  const portfolioSummary = virtualPortfolio.reduce((summary, asset) => {
+    const quantity = asset.Quantity || 0;
+    const averagePrice = asset.AvgPrice || 0;
+    const currentPrice = asset.CurrentPrice && asset.CurrentPrice > 0 ? asset.CurrentPrice : averagePrice;
+    const invested = averagePrice * quantity;
+    const profit = (currentPrice - averagePrice) * quantity;
+
+    summary.totalInvested += invested;
+    summary.totalUnrealizedProfit += profit;
+    if (profit > 0) {
+      summary.profitableCount += 1;
+      summary.profitableAmount += profit;
+    } else if (profit < 0) {
+      summary.losingCount += 1;
+      summary.losingAmount += profit;
+    }
+    return summary;
+  }, {
+    totalInvested: 0,
+    totalUnrealizedProfit: 0,
+    profitableCount: 0,
+    profitableAmount: 0,
+    losingCount: 0,
+    losingAmount: 0,
+  });
+
+  const formatUsd = (value: number) => `$${Math.abs(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const totalPages = Math.ceil(virtualPortfolio.length / ITEMS_PER_PAGE);
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
@@ -226,8 +250,24 @@ const VirtualTrading: React.FC = () => {
       </div>
 
       <div className="portfolio-summary" style={{ marginBottom: '15px' }}>
-        <span className="summary-item">총 가상 투자 금액: ${totalInvested.toLocaleString()}</span>
-        <span className="summary-item">평가 손익: <span className={totalUnrealizedProfit >= 0 ? 'profit-text' : 'loss-text'}>${totalUnrealizedProfit.toLocaleString()}</span></span>
+        <div className="summary-item">
+          <span className="summary-label">총 가상 투자 금액</span>
+          <span className="summary-value">{formatUsd(portfolioSummary.totalInvested)}</span>
+        </div>
+        <div className="summary-item">
+          <span className="summary-label">평가 손익</span>
+          <span className={`summary-value ${portfolioSummary.totalUnrealizedProfit >= 0 ? 'profit-text' : 'loss-text'}`}>
+            {portfolioSummary.totalUnrealizedProfit >= 0 ? '+' : '-'}{formatUsd(portfolioSummary.totalUnrealizedProfit)}
+          </span>
+        </div>
+        <div className="summary-item summary-item-profit">
+          <span className="summary-label">수익 종목 · {portfolioSummary.profitableCount}개</span>
+          <span className="summary-value profit-text">+{formatUsd(portfolioSummary.profitableAmount)}</span>
+        </div>
+        <div className="summary-item summary-item-loss">
+          <span className="summary-label">하락 종목 · {portfolioSummary.losingCount}개</span>
+          <span className="summary-value loss-text">-{formatUsd(portfolioSummary.losingAmount)}</span>
+        </div>
       </div>
 
       <div className="table-scroll virtual-table-scroll" role="region" aria-label="가상 포트폴리오 표" tabIndex={0}>

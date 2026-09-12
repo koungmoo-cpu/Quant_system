@@ -42,10 +42,11 @@
 }
 
 .portfolio-summary {
-  display: flex;
-  gap: 24px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
   background: #f8fafc;
-  padding: 16px 24px;
+  padding: 16px;
   border-radius: 8px;
   margin-bottom: 24px;
   border: 1px solid #e2e8f0;
@@ -54,7 +55,22 @@
 .summary-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.summary-item-profit {
+  border-color: #fecaca;
+  background: #fffafa;
+}
+
+.summary-item-loss {
+  border-color: #bfdbfe;
+  background: #f8fbff;
 }
 
 .summary-label {
@@ -202,10 +218,9 @@
   }
 
   .portfolio-summary {
-    display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
-    padding: 14px;
+    padding: 12px;
   }
 
   .summary-item {
@@ -215,6 +230,7 @@
 
   .summary-value {
     font-size: 1.05rem;
+    overflow-wrap: anywhere;
   }
 
   .portfolio-table th,
@@ -280,5 +296,11 @@
   .modal-content select {
     min-height: 44px;
     font-size: 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .portfolio-summary {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
