@@ -6,13 +6,13 @@ try:
     from services.trading_rules import (
         TrailingStopSystem,
         build_position_risk_levels,
-        calculate_position_size,
+        calculate_fixed_position_size,
     )
 except ImportError:  # 프로젝트 루트에서 backend 패키지로 실행하는 경우
     from backend.services.trading_rules import (
         TrailingStopSystem,
         build_position_risk_levels,
-        calculate_position_size,
+        calculate_fixed_position_size,
     )
 
 
@@ -60,10 +60,14 @@ def _execute_virtual_trading_cycle(db_connector):
     take_profit_pct = risk_rules.get('take_profit_pct', 15.0)
     trailing_stop_pct = risk_rules.get('trailing_stop_pct', 70.0)
     initial_capital = float(risk_rules.get('initial_capital', 10_000_000.0))
-    risk_per_trade_pct = float(risk_rules.get('risk_per_trade_pct', 1.0))
     stop_loss_pct = float(risk_rules.get('stop_loss_pct', 5.0))
-    max_positions = max(1, int(risk_rules.get('max_positions', 20)))
-    print(f"▶ [RISK RULES]: Min Score={min_score}, Auto-Buy={auto_buy_enabled}, Auto-Sell={auto_sell_enabled}")
+    max_positions = max(1, int(risk_rules.get('max_positions', 100)))
+    fixed_position_amount = float(risk_rules.get('fixed_position_amount', 3000.0))
+    print(
+        f"▶ [RISK RULES]: Min Score={min_score}, Auto-Buy={auto_buy_enabled}, "
+        f"Auto-Sell={auto_sell_enabled}, Max Positions={max_positions}, "
+        f"Fixed Buy=${fixed_position_amount:,.2f}"
+    )
     
     # 공통: 현재 KST 시각
     now_str = datetime.now(pytz.timezone("Asia/Seoul")).strftime("%Y-%m-%d")
@@ -297,15 +301,16 @@ def _execute_virtual_trading_cycle(db_connector):
                             take_profit_pct=take_profit_pct,
                             candidate_stop=float(b.get('stop_loss') or 0),
                         )
-                        qty = calculate_position_size(
+                        qty = calculate_fixed_position_size(
                             entry_price=price,
-                            stop_price=stop_price,
-                            initial_capital=account_equity,
-                            risk_per_trade_pct=risk_per_trade_pct,
+                            fixed_position_amount=fixed_position_amount,
                             available_capital=available_capital,
                         )
                         if qty <= 0:
-                            print(f"  - ⚠️ {ticker} 제외: 노출 한도 또는 위험 예산이 부족합니다.")
+                            print(
+                                f"  - ⚠️ {ticker} 제외: ${fixed_position_amount:,.2f} "
+                                "고정 매수금액 또는 노출 한도가 부족합니다."
+                            )
                             continue
 
                         db.update_virtual_portfolio_item(

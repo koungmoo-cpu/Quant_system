@@ -24,7 +24,8 @@ class DBConnector:
             "auto_sell_enabled": False,
             "take_profit_pct": 15.0,
             "trailing_stop_pct": 70.0,
-            "max_positions": 20,
+            "max_positions": 100,
+            "fixed_position_amount": 3000.0,
         }
         if not self.db: return default_rules
         try:

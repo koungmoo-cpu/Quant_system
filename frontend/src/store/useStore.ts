@@ -104,8 +104,10 @@ interface TradingState {
   autoSellEnabled: boolean;
   takeProfitPct: number;
   trailingStopPct: number;
+  maxPositions: number;
+  fixedPositionAmount: number;
   fetchRiskRules: () => Promise<void>;
-  updateRiskRules: (updates: Partial<{min_factor_score: number, auto_buy_enabled: boolean, auto_sell_enabled: boolean, take_profit_pct: number, trailing_stop_pct: number}>) => Promise<void>;
+  updateRiskRules: (updates: Partial<{min_factor_score: number, auto_buy_enabled: boolean, auto_sell_enabled: boolean, take_profit_pct: number, trailing_stop_pct: number, max_positions: number, fixed_position_amount: number}>) => Promise<void>;
   runGlobalScan: () => Promise<void>;
   
   removeTicker: (ticker: string) => void;
@@ -323,6 +325,8 @@ export const useStore = create<TradingState>((set, get) => ({
   autoSellEnabled: false,
   takeProfitPct: 15.0,
   trailingStopPct: 70.0,
+  maxPositions: 100,
+  fixedPositionAmount: 3000.0,
 
   fetchRiskRules: async () => {
     try {
@@ -335,6 +339,8 @@ export const useStore = create<TradingState>((set, get) => ({
           autoSellEnabled: data.auto_sell_enabled ?? false,
           takeProfitPct: data.take_profit_pct ?? 15.0,
           trailingStopPct: data.trailing_stop_pct ?? 70.0,
+          maxPositions: data.max_positions ?? 100,
+          fixedPositionAmount: data.fixed_position_amount ?? 3000.0,
         });
       }
     } catch (err) {
@@ -351,6 +357,8 @@ export const useStore = create<TradingState>((set, get) => ({
         auto_sell_enabled: updates.auto_sell_enabled ?? state.autoSellEnabled,
         take_profit_pct: updates.take_profit_pct ?? state.takeProfitPct,
         trailing_stop_pct: updates.trailing_stop_pct ?? state.trailingStopPct,
+        max_positions: updates.max_positions ?? state.maxPositions,
+        fixed_position_amount: updates.fixed_position_amount ?? state.fixedPositionAmount,
       };
       
       set({ 
@@ -358,7 +366,9 @@ export const useStore = create<TradingState>((set, get) => ({
         autoBuyEnabled: payload.auto_buy_enabled,
         autoSellEnabled: payload.auto_sell_enabled,
         takeProfitPct: payload.take_profit_pct,
-        trailingStopPct: payload.trailing_stop_pct
+        trailingStopPct: payload.trailing_stop_pct,
+        maxPositions: payload.max_positions,
+        fixedPositionAmount: payload.fixed_position_amount,
       });
 
       const res = await fetch(`${API_BASE}/api/settings/risk_rules`, {

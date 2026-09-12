@@ -3,6 +3,7 @@ import unittest
 from services.trading_rules import (
     TrailingStopSystem,
     build_position_risk_levels,
+    calculate_fixed_position_size,
     calculate_position_size,
 )
 
@@ -28,6 +29,25 @@ class TrailingStopSystemTests(unittest.TestCase):
 
 
 class PositionSizingTests(unittest.TestCase):
+    def test_fixed_position_amount_uses_whole_shares_without_exceeding_limit(self):
+        quantity = calculate_fixed_position_size(
+            entry_price=263.49,
+            fixed_position_amount=3000.0,
+            available_capital=10_000.0,
+        )
+
+        self.assertEqual(quantity, 11)
+        self.assertLessEqual(quantity * 263.49, 3000.0)
+
+    def test_fixed_position_amount_respects_remaining_exposure(self):
+        quantity = calculate_fixed_position_size(
+            entry_price=100.0,
+            fixed_position_amount=3000.0,
+            available_capital=1250.0,
+        )
+
+        self.assertEqual(quantity, 12)
+
     def test_position_is_limited_by_risk_budget(self):
         quantity = calculate_position_size(
             entry_price=100.0,

@@ -955,6 +955,7 @@ class RiskRulesReq(BaseModel):
     take_profit_pct: Optional[float] = Field(default=None, gt=0, le=1000)
     trailing_stop_pct: Optional[float] = Field(default=None, ge=0, le=100)
     max_positions: Optional[int] = Field(default=None, ge=1, le=500)
+    fixed_position_amount: Optional[float] = Field(default=None, gt=0)
 
 @app.get("/api/settings/risk-rules")
 @app.get("/api/settings/risk_rules")

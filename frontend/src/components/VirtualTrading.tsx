@@ -18,6 +18,8 @@ const VirtualTrading: React.FC = () => {
     autoSellEnabled,
     takeProfitPct,
     trailingStopPct,
+    maxPositions,
+    fixedPositionAmount,
     fetchRiskRules,
     updateRiskRules
   } = useStore();
@@ -144,6 +146,9 @@ const VirtualTrading: React.FC = () => {
             </div>
             <div style={{ marginTop: '8px', fontSize: '0.78rem', color: '#64748b' }}>
               0~20점에서 선택할 수 있으며, 슬라이더를 놓으면 다음 자동매매 주기부터 적용됩니다.
+            </div>
+            <div style={{ marginTop: '6px', fontSize: '0.82rem', color: '#334155', fontWeight: 600 }}>
+              종목당 최대 ${fixedPositionAmount.toLocaleString()} · 최대 {maxPositions}종목
             </div>
           </div>
 

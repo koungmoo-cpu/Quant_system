@@ -87,3 +87,16 @@ def calculate_position_size(
     qty_by_risk = int(risk_budget / risk_per_share)
     qty_by_capital = int(available_capital / entry_price)
     return max(0, min(qty_by_risk, qty_by_capital))
+
+
+def calculate_fixed_position_size(
+    *,
+    entry_price: float,
+    fixed_position_amount: float,
+    available_capital: float,
+) -> int:
+    """고정 매수금액과 남은 노출 한도를 넘지 않는 최대 정수 수량을 반환한다."""
+    if entry_price <= 0 or fixed_position_amount <= 0 or available_capital <= 0:
+        return 0
+    spendable = min(fixed_position_amount, available_capital)
+    return max(0, int(spendable / entry_price))

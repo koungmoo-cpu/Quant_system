@@ -39,6 +39,8 @@ class FakeVirtualDB:
             "stop_loss_pct": 5.0,
             "take_profit_pct": 15.0,
             "trailing_stop_pct": 70.0,
+            "max_positions": 100,
+            "fixed_position_amount": 3000.0,
         }
 
     def get_virtual_portfolio(self):
@@ -167,6 +169,7 @@ class VirtualTradingLoopTests(unittest.TestCase):
 
         self.assertEqual(blocked_db.portfolio_updates, [])
         self.assertEqual(len(allowed_db.portfolio_updates), 1)
+        self.assertEqual(allowed_db.portfolio_updates[0]["quantity"], 30)
 
 
 if __name__ == "__main__":
