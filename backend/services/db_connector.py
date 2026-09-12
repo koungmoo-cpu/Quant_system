@@ -385,7 +385,11 @@ class DBConnector:
 
     def add_virtual_trade(self, trade_data: Dict[str, Any]) -> None:
         if not self.db: return
+        ticker = str(trade_data.get("ticker", trade_data.get("Ticker", ""))).strip().upper()
+        if not ticker:
+            raise ValueError("virtual trade history requires a ticker")
         validated_trade = {
+            "ticker": ticker,
             "strategy": trade_data.get("strategy", ""),
             "setup": trade_data.get("setup", ""),
             "entry_price": float(trade_data.get("entry_price", 0)),
@@ -407,6 +411,11 @@ class DBConnector:
     def get_virtual_trade_history(self) -> List[Dict[str, Any]]:
         if not self.db: return []
         docs = self.db.collection('virtual_trade_history').stream()
-        return [doc.to_dict() for doc in docs]
+        history = []
+        for doc in docs:
+            item = doc.to_dict()
+            item["ticker"] = item.get("ticker") or item.get("Ticker") or ""
+            history.append(item)
+        return history
 
 db = DBConnector()

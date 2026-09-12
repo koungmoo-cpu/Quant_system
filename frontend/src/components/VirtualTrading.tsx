@@ -233,6 +233,7 @@ const VirtualTrading: React.FC = () => {
               <th>Setup/Strategy</th>
               <th>Quantity</th>
               <th>Avg Price</th>
+              <th>매수 금액</th>
               <th>Current Price</th>
               <th>1차 목표가</th>
               <th>방어선 (Stop Price)</th>
@@ -249,6 +250,7 @@ const VirtualTrading: React.FC = () => {
                 <td><input type="text" value={editForm.setup || ''} onChange={e => setEditForm({ ...editForm, setup: e.target.value })} placeholder="VCP 등" style={{width: '90px'}}/></td>
                 <td><input type="number" value={editForm.Quantity} onChange={e => setEditForm({ ...editForm, Quantity: parseInt(e.target.value) || 0 })} style={{width: '60px'}}/></td>
                 <td><input type="number" value={editForm.AvgPrice} onChange={e => setEditForm({ ...editForm, AvgPrice: parseFloat(e.target.value) || 0 })} style={{width: '70px'}}/></td>
+                <td>${((editForm.Quantity || 0) * (editForm.AvgPrice || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                 <td>-</td>
                 <td>-</td>
                 <td>-</td>
@@ -263,13 +265,14 @@ const VirtualTrading: React.FC = () => {
             )}
             
             {virtualPortfolio.length === 0 && !isAdding ? (
-              <tr><td colSpan={9} className="no-data">가상 포트폴리오에 등록된 종목이 없습니다.</td></tr>
+              <tr><td colSpan={12} className="no-data">가상 포트폴리오에 등록된 종목이 없습니다.</td></tr>
             ) : paginatedPortfolio.map(asset => (
               <tr key={asset.Ticker}>
                 <td className="ticker-col">{asset.Ticker}</td>
                 <td><span className="strategy-badge">{asset.Strategy}</span></td>
                 <td>{asset.Quantity}</td>
                 <td>${(asset.AvgPrice || 0).toFixed(2)}</td>
+                <td>${((asset.Quantity || 0) * (asset.AvgPrice || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                 <td>${(asset.CurrentPrice || 0).toFixed(2)}</td>
                 <td style={{ color: '#10b981' }}>{asset.target_price ? `$${asset.target_price.toFixed(2)}` : '-'}</td>
                 <td style={{ color: '#ef4444' }}>{asset.stop_price ? `$${asset.stop_price.toFixed(2)}` : '-'}</td>
@@ -335,8 +338,8 @@ const VirtualTrading: React.FC = () => {
               const spyChange = trade.spy_entry && trade.spy_exit ? ((trade.spy_exit - trade.spy_entry) / trade.spy_entry * 100).toFixed(2) : '-';
               const qqqChange = trade.qqq_entry && trade.qqq_exit ? ((trade.qqq_exit - trade.qqq_entry) / trade.qqq_entry * 100).toFixed(2) : '-';
               return (
-              <tr key={`history-${trade.ticker}-${idx}`}>
-                <td className="ticker-col">{trade.ticker}</td>
+              <tr key={`history-${trade.ticker || trade.Ticker || 'unknown'}-${idx}`}>
+                <td className="ticker-col">{trade.ticker || trade.Ticker || '미상'}</td>
                 <td><span className="strategy-badge">{trade.setup || trade.strategy || '-'}</span></td>
                 <td>{trade.factor_score || '-'}</td>
                 <td>${(trade.entry_price || 0).toFixed(2)} ➔ ${(trade.exit_price || 0).toFixed(2)}</td>
