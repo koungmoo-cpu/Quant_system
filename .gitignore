@@ -24,3 +24,6 @@ dist/
 
 # Backtest artifacts
 backend/backtests/output/
+
+# Local recovery snapshots
+backups/

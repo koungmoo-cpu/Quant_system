@@ -85,6 +85,13 @@
   color: #0f172a;
 }
 
+.virtual-reporting-note {
+  margin: -4px 0 16px;
+  color: #64748b;
+  font-size: 0.82rem;
+  text-align: right;
+}
+
 .add-btn {
   background-color: #10b981;
   color: white;
@@ -231,6 +238,12 @@
   .summary-value {
     font-size: 1.05rem;
     overflow-wrap: anywhere;
+  }
+
+  .virtual-reporting-note {
+    margin-top: -2px;
+    text-align: left;
+    line-height: 1.45;
   }
 
   .portfolio-table th,

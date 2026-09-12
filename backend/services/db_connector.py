@@ -5,6 +5,16 @@ import pytz
 from typing import List, Dict, Any, Tuple, Optional
 from google.cloud import firestore
 
+VIRTUAL_TRADING_START_DATE = "2026-09-10"
+
+
+def _is_virtual_record_in_reporting_period(value: Any) -> bool:
+    """기준일이 없거나 기준일 이전인 가상매매 기록을 집계에서 제외한다."""
+    if not value:
+        return False
+    return str(value)[:10] >= VIRTUAL_TRADING_START_DATE
+
+
 class DBConnector:
     def __init__(self):
         try:
@@ -261,7 +271,11 @@ class DBConnector:
     def get_virtual_portfolio(self) -> List[Dict[str, Any]]:
         if not self.db: return []
         docs = self.db.collection('virtual_portfolio').stream()
-        return [doc.to_dict() for doc in docs]
+        return [
+            item
+            for doc in docs
+            if _is_virtual_record_in_reporting_period((item := doc.to_dict()).get("PurchaseDate"))
+        ]
 
     def update_virtual_portfolio_item(
         self, 
@@ -415,6 +429,8 @@ class DBConnector:
         history = []
         for doc in docs:
             item = doc.to_dict()
+            if not _is_virtual_record_in_reporting_period(item.get("entry_date")):
+                continue
             item["ticker"] = item.get("ticker") or item.get("Ticker") or ""
             history.append(item)
         return history

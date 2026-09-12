@@ -269,6 +269,7 @@ const VirtualTrading: React.FC = () => {
           <span className="summary-value loss-text">-{formatUsd(portfolioSummary.losingAmount)}</span>
         </div>
       </div>
+      <div className="virtual-reporting-note">집계 기준일: 2026-09-10 · 기준일 이전 데이터는 합계와 성과 비율에서 제외</div>
 
       <div className="table-scroll virtual-table-scroll" role="region" aria-label="가상 포트폴리오 표" tabIndex={0}>
         <table className="portfolio-table">
