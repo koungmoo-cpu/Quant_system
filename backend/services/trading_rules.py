@@ -31,6 +31,8 @@ class TrailingStopSystem:
         quantity: int,
         take_profit_pct: float = 15.0,
         trailing_stop_pct: float = 70.0,
+        profit_protect_trigger_pct: float = 8.0,
+        profit_protect_keep_pct: float = 50.0,
     ):
         if entry_price <= 0:
             raise ValueError("entry_price must be positive")
@@ -40,6 +42,13 @@ class TrailingStopSystem:
         self.quantity = quantity
         self.take_profit_pct = take_profit_pct / 100.0
         self.trailing_stop_pct = trailing_stop_pct / 100.0
+        # 1차 익절(예: +15%) 전이라도 일정 수익(+8% 이상) 달성 후 하락하면
+        # 수익을 모두 반납하지 않도록 피크 수익의 50% 선까지 방어선을 자동 상향한다.
+        self.profit_protect_trigger_pct = min(
+            profit_protect_trigger_pct / 100.0,
+            self.take_profit_pct * 0.6,
+        )
+        self.profit_protect_keep_pct = profit_protect_keep_pct / 100.0
         self.is_half_sold = False
         self.stop_price = entry_price * 0.95
 
@@ -53,16 +62,25 @@ class TrailingStopSystem:
             peak_price = high_price
 
         profit_ratio = (current_price - self.entry_price) / self.entry_price
-        if current_price <= self.stop_price and not self.is_half_sold:
-            return "SELL_ALL"
+        peak_profit_ratio = (peak_price - self.entry_price) / self.entry_price
 
-        if profit_ratio >= self.take_profit_pct and not self.is_half_sold:
-            self.is_half_sold = True
-            self.stop_price = max(
-                self.stop_price,
-                self.entry_price + (peak_price - self.entry_price) * self.trailing_stop_pct,
-            )
-            return "SELL_HALF"
+        if not self.is_half_sold:
+            if profit_ratio >= self.take_profit_pct:
+                self.is_half_sold = True
+                self.stop_price = max(
+                    self.stop_price,
+                    self.entry_price + (peak_price - self.entry_price) * self.trailing_stop_pct,
+                )
+                return "SELL_HALF"
+
+            if peak_profit_ratio >= self.profit_protect_trigger_pct:
+                protected_stop = self.entry_price + (peak_price - self.entry_price) * self.profit_protect_keep_pct
+                self.stop_price = max(self.stop_price, protected_stop)
+
+            if current_price <= self.stop_price:
+                return "SELL_ALL"
+
+            return "HOLD"
 
         if self.is_half_sold:
             profit = peak_price - self.entry_price

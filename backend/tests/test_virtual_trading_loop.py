@@ -366,6 +366,27 @@ class VirtualTradingLoopTests(unittest.TestCase):
         )
         self.assertEqual(alert.call_count, 2)
 
+    @patch("services.notifier.send_trade_alert")
+    @patch("virtual_trading_loop.yf.download")
+    def test_pre_take_profit_winner_locks_profit_and_sells_on_pullback(self, download, alert):
+        # 1차 익절(15%) 전이지만 +14%까지 상승했던 종목이 +6.5%(방어선 107.0 이하)로 밀리면 수익 보전 매도
+        holdings = pd.DataFrame(
+            [[106.5, 114.0]],
+            columns=pd.MultiIndex.from_tuples([("Close", "AAA"), ("High", "AAA")]),
+        )
+        benchmarks = pd.DataFrame(
+            [[500.0, 400.0]],
+            columns=pd.MultiIndex.from_tuples([("Close", "SPY"), ("Close", "QQQ")]),
+        )
+        download.side_effect = [holdings, benchmarks]
+        db = FakeVirtualDB(stop_price=95.0, is_half_sold=False)
+        execute_virtual_trading_cycle(db)
+        self.assertEqual(len(db.trades), 1)
+        self.assertEqual(db.trades[0]["exit_reason"], "Trailing_Stop")
+        self.assertEqual(db.trades[0]["exit_price"], 106.5)
+        self.assertGreater(db.trades[0]["profit_loss"], 0)
+        alert.assert_called_once()
+
 
 
 if __name__ == "__main__":

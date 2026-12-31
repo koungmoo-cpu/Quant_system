@@ -201,6 +201,9 @@ const VirtualTrading: React.FC = () => {
                 <input type="number" value={trailingStopPct} onChange={(e) => updateRiskRules({ trailing_stop_pct: Number(e.target.value) })} style={{ width: '70px', padding: '4px 8px', borderRadius: '4px', border: '1px solid #cbd5e1' }} />
                 <span style={{ fontSize: '0.9rem', color: '#64748b', whiteSpace: 'nowrap' }}>% (진입가 초과 이익 기준)</span>
               </div>
+              <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                손절 한도 최대 -5% 자동 보정 · +8% 이상 수익 시 고점 수익의 50% 방어선 자동 상향
+              </div>
             </div>
           </div>
         </div>
@@ -257,11 +260,20 @@ const VirtualTrading: React.FC = () => {
           <span className="summary-value">{formatUsd(portfolioSummary.totalInvested)}</span>
         </div>
         <div className="summary-item">
-          <span className="summary-label">평가 손익</span>
+          <span className="summary-label">보유 평가 손익 (미실현)</span>
           <span className={`summary-value ${portfolioSummary.totalUnrealizedProfit >= 0 ? 'profit-text' : 'loss-text'}`}>
             {portfolioSummary.totalUnrealizedProfit >= 0 ? '+' : '-'}{formatUsd(portfolioSummary.totalUnrealizedProfit)}
           </span>
         </div>
+        {virtualPerformanceData && (
+          <div className="summary-item">
+            <span className="summary-label">전체 합산 순손익 (실현+평가)</span>
+            <span className={`summary-value ${(virtualPerformanceData.total_metrics.total_profit + portfolioSummary.totalUnrealizedProfit) >= 0 ? 'profit-text' : 'loss-text'}`}>
+              {(virtualPerformanceData.total_metrics.total_profit + portfolioSummary.totalUnrealizedProfit) >= 0 ? '+' : '-'}
+              {formatUsd(virtualPerformanceData.total_metrics.total_profit + portfolioSummary.totalUnrealizedProfit)}
+            </span>
+          </div>
+        )}
         <div className="summary-item summary-item-profit">
           <span className="summary-label">수익 종목 · {portfolioSummary.profitableCount}개</span>
           <span className="summary-value profit-text">+{formatUsd(portfolioSummary.profitableAmount)}</span>

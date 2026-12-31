@@ -52,6 +52,15 @@ class TrailingStopSystemTests(unittest.TestCase):
         self.assertEqual(system.update(120.0, high_price=130.0), "SELL_ALL")
         self.assertAlmostEqual(system.stop_price, 121.0)
 
+    def test_pre_take_profit_gain_raises_stop_and_locks_profit_on_pullback(self):
+        system = TrailingStopSystem(100.0, 10)
+        # +12% 상승(1차 익절 15% 미만) 시 고점 수익의 50%인 106.0(+6%)까지 방어선 상향
+        self.assertEqual(system.update(112.0), "HOLD")
+        self.assertFalse(system.is_half_sold)
+        self.assertAlmostEqual(system.stop_price, 106.0)
+        # 이후 106.0 이하로 하락하면 손실 전환 전 수익 구간에서 전량 매도
+        self.assertEqual(system.update(105.5), "SELL_ALL")
+
 
 
 class PositionSizingTests(unittest.TestCase):
