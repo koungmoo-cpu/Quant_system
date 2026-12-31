@@ -6,12 +6,14 @@ import './PerformanceStats.css';
 const VirtualTrading: React.FC = () => {
   const { 
     virtualPortfolio, 
+    isLoadingVirtualPortfolio,
     fetchVirtualPortfolio, 
     updateVirtualAsset, 
     closeVirtualAsset,
     virtualPerformanceData,
     fetchVirtualPerformance,
     virtualHistory,
+    isLoadingVirtualHistory,
     fetchVirtualHistory,
     minFactorScore,
     autoBuyEnabled,
@@ -189,15 +191,15 @@ const VirtualTrading: React.FC = () => {
             </div>
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                 <label style={{ fontSize: '0.9rem', color: '#475569', minWidth: '140px' }}>1차 익절(절반 매도):</label>
                 <input type="number" value={takeProfitPct} onChange={(e) => updateRiskRules({ take_profit_pct: Number(e.target.value) })} style={{ width: '70px', padding: '4px 8px', borderRadius: '4px', border: '1px solid #cbd5e1' }} />
-                <span style={{ fontSize: '0.9rem', color: '#64748b' }}>% 달성 시</span>
+                <span style={{ fontSize: '0.9rem', color: '#64748b', whiteSpace: 'nowrap' }}>% 달성 시</span>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                 <label style={{ fontSize: '0.9rem', color: '#475569', minWidth: '140px' }}>잔여 이익폭 보존:</label>
                 <input type="number" value={trailingStopPct} onChange={(e) => updateRiskRules({ trailing_stop_pct: Number(e.target.value) })} style={{ width: '70px', padding: '4px 8px', borderRadius: '4px', border: '1px solid #cbd5e1' }} />
-                <span style={{ fontSize: '0.9rem', color: '#64748b' }}>% (진입가 초과 이익 기준)</span>
+                <span style={{ fontSize: '0.9rem', color: '#64748b', whiteSpace: 'nowrap' }}>% (진입가 초과 이익 기준)</span>
               </div>
             </div>
           </div>
@@ -209,8 +211,8 @@ const VirtualTrading: React.FC = () => {
         <div className="perf-header">
           <h2>포워드 테스트 (가상 매매) 성과 🧪</h2>
           <div className="capital-input-group">
-            <label>초기 투자금(₩):</label>
-            <input type="number" value={initialCapital} onChange={e => setInitialCapital(Number(e.target.value) || 0)} step="1000000" />
+            <label>초기 투자금(USD):</label>
+            <input type="number" value={initialCapital} onChange={e => setInitialCapital(Number(e.target.value) || 0)} step="10000" min="1" />
             <button onClick={() => fetchVirtualPerformance(initialCapital)} className="calc-btn">조회</button>
           </div>
         </div>
@@ -230,9 +232,9 @@ const VirtualTrading: React.FC = () => {
               </div>
             </div>
             <div className="metric-card">
-              <div className="metric-title">총 누적 수익</div>
+              <div className="metric-title">총 누적 수익 (USD)</div>
               <div className={`metric-value ${virtualPerformanceData.total_metrics.total_profit >= 0 ? 'positive' : 'negative'}`}>
-                {virtualPerformanceData.total_metrics.total_profit > 0 ? '+' : ''}{virtualPerformanceData.total_metrics.total_profit.toLocaleString()}
+                {virtualPerformanceData.total_metrics.total_profit >= 0 ? '+' : '-'}{formatUsd(virtualPerformanceData.total_metrics.total_profit)}
               </div>
             </div>
             <div className="metric-card">
@@ -310,7 +312,9 @@ const VirtualTrading: React.FC = () => {
               </tr>
             )}
             
-            {virtualPortfolio.length === 0 && !isAdding ? (
+            {isLoadingVirtualPortfolio && virtualPortfolio.length === 0 && !isAdding ? (
+              <tr><td colSpan={12} className="no-data">⏳ 가상 포트폴리오를 불러오는 중입니다...</td></tr>
+            ) : virtualPortfolio.length === 0 && !isAdding ? (
               <tr><td colSpan={12} className="no-data">가상 포트폴리오에 등록된 종목이 없습니다.</td></tr>
             ) : paginatedPortfolio.map(asset => (
               <tr key={asset.Ticker}>
@@ -319,7 +323,7 @@ const VirtualTrading: React.FC = () => {
                 <td>{asset.Quantity}</td>
                 <td>${(asset.AvgPrice || 0).toFixed(2)}</td>
                 <td>${((asset.Quantity || 0) * (asset.AvgPrice || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                <td>${(asset.CurrentPrice || 0).toFixed(2)}</td>
+                <td>{asset.CurrentPrice && asset.CurrentPrice > 0 ? `$${asset.CurrentPrice.toFixed(2)}` : <span style={{ color: '#9ca3af' }}>시세 없음</span>}</td>
                 <td style={{ color: '#10b981' }}>{asset.target_price ? `$${asset.target_price.toFixed(2)}` : '-'}</td>
                 <td style={{ color: '#ef4444' }}>{asset.stop_price ? `$${asset.stop_price.toFixed(2)}` : '-'}</td>
                 <td>{asset.factor_score || '-'}</td>
@@ -378,7 +382,9 @@ const VirtualTrading: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {(virtualHistory || []).length === 0 ? (
+            {isLoadingVirtualHistory && (virtualHistory || []).length === 0 ? (
+              <tr><td colSpan={9} className="no-data">⏳ 가상 거래 내역을 불러오는 중입니다...</td></tr>
+            ) : (virtualHistory || []).length === 0 ? (
               <tr><td colSpan={9} className="no-data">종료된 가상 거래 내역이 없습니다.</td></tr>
             ) : paginatedHistory.map((trade: any, idx: number) => {
               const spyChange = trade.spy_entry && trade.spy_exit ? ((trade.spy_exit - trade.spy_entry) / trade.spy_entry * 100).toFixed(2) : '-';

@@ -1,3 +1,4 @@
+from math import isfinite
 import pandas as pd
 import numpy as np
 from typing import List, Dict, Any
@@ -20,11 +21,13 @@ class PerformanceEngine:
         }
 
     def calculate_account_metrics(self, data: List[Dict[str, Any]], initial_capital: float) -> Dict[str, Any]:
-        if not data or initial_capital <= 0:
+        if not data or not isfinite(initial_capital) or initial_capital <= 0:
             return self._empty_metrics()
 
-        # Map new English schema fields to expected Korean fields if they exist
-        for item in data:
+        # Map new English schema fields to expected Korean fields without mutating caller dicts
+        normalized_data = []
+        for raw_item in data:
+            item = dict(raw_item)
             if item.get("strategy") and not item.get("적용전략"): item["적용전략"] = item["strategy"]
             if item.get("entry_price") and not item.get("매수가"): item["매수가"] = item["entry_price"]
             if item.get("buy_price") and not item.get("매수가"): item["매수가"] = item["buy_price"]
@@ -40,10 +43,10 @@ class PerformanceEngine:
             if item.get("exit_reason") and not item.get("청산사유"): item["청산사유"] = item["exit_reason"]
             if item.get("strategy_type") and not item.get("적용전략"): item["적용전략"] = item["strategy_type"]
             if "market_status" not in item: item["market_status"] = "Unknown"
-
+            normalized_data.append(item)
 
         # 데이터 프레임 생성 및 클렌징
-        df = pd.DataFrame(data)
+        df = pd.DataFrame(normalized_data)
         
         # 수익률 컬럼명 통일 (수익률 또는 수익률(%) 지원)
         if "수익률" in df.columns and "수익률(%)" not in df.columns:
@@ -116,13 +119,14 @@ class PerformanceEngine:
                 current_losses = 0
                 
         # MDD (Max Drawdown)
-        # 누적 자산 = 초기 자본금 + 누적 수익
+        # 누적 자산 = 초기 자본금 + 누적 수익 (초기 자본금을 기준 고점에 포함)
         df["Cumulative_Profit"] = df["실현손익"].cumsum()
         df["Equity"] = initial_capital + df["Cumulative_Profit"]
         
-        df["Peak_Equity"] = df["Equity"].cummax()
+        df["Peak_Equity"] = np.maximum(initial_capital, df["Equity"].cummax())
         df["Drawdown"] = (df["Equity"] - df["Peak_Equity"]) / df["Peak_Equity"]
-        mdd = abs(df["Drawdown"].min() * 100) # 퍼센트로 변환
+        raw_mdd = float(abs(df["Drawdown"].min() * 100))
+        mdd = raw_mdd if isfinite(raw_mdd) else 0.0
         
         # CAGR (연평균 수익률)
         first_date = df["매수일"].min()
@@ -136,9 +140,13 @@ class PerformanceEngine:
                 cagr = 0.0
             else:
                 years = days_diff / 365.25
-                final_equity = initial_capital + total_profit
+                final_equity = float(initial_capital) + float(total_profit)
                 if final_equity > 0:
-                    cagr = ((final_equity / initial_capital) ** (1 / years) - 1) * 100
+                    try:
+                        cagr_val = ((final_equity / float(initial_capital)) ** (1.0 / float(years)) - 1.0) * 100.0
+                        cagr = float(cagr_val) if isfinite(cagr_val) else 9999.99
+                    except OverflowError:
+                        cagr = 9999.99
                 else:
                     cagr = -100.0
 
@@ -164,7 +172,13 @@ class PerformanceEngine:
         grouped = df.groupby(["적용전략", "market_status"])
         
         for (strategy, market_status), group in grouped:
-            key_name = f"{strategy} | {market_status}"
+            strategy_label = str(strategy).strip() if strategy else "미분류 전략"
+            market_label = str(market_status).strip() if market_status else ""
+            key_name = (
+                f"{strategy_label} | {market_label}"
+                if market_label and market_label.lower() != "unknown"
+                else strategy_label
+            )
             s_total = len(group)
             s_profit = group["실현손익"].sum()
             s_wins = len(group[group["실현손익"] > 0])

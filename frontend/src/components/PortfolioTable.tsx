@@ -304,7 +304,7 @@ const PortfolioTable: React.FC = () => {
                       <td className="ticker-col">{asset.Ticker}</td>
                       <td>
                         <span className="strategy-badge" style={{ fontSize: '0.75rem', padding: '2px 6px' }}>
-                          {asset.Strategy || 'Manual'}
+                          {asset.Strategy || '미분류'}
                         </span>
                       </td>
                       <td>{asset.Quantity}</td>

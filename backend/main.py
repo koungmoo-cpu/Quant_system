@@ -1,6 +1,7 @@
 from services.db_connector import db
 from typing import List, Dict, Any, Optional
 import secrets
+import pandas as pd
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -151,8 +152,8 @@ def get_watchlist_full():
                 "stopLoss": 0.0,
                 "stop_loss": 0.0,
                 "score": 0,
-                "strategy": "관심종목 (수동 추가)",
-                "ai_summary": "수동 추가된 관심종목입니다."
+                "strategy": "관심종목 (셋업 대기)",
+                "ai_summary": "현재 매수 셋업 조건 대기 중입니다."
             }
         
         # Fallback / Fill missing with yfinance fast_info
@@ -517,22 +518,25 @@ async def get_portfolio():
 
 class PortfolioCloseReq(BaseModel):
     ticker: str
-    sell_price: float
-    sell_quantity: int
+    sell_price: float = Field(gt=0)
+    sell_quantity: int = Field(ge=1)
     exit_reason: str
     strategy: str
 
 @app.post("/api/portfolio/close")
 async def close_portfolio(req: PortfolioCloseReq):
+    if not db.db:
+        raise HTTPException(status_code=503, detail="Database unavailable")
     try:
         # Get portfolio items to find the doc id and old data
         items = db.db.collection('portfolio').stream()
         target_doc = None
         item_data = None
+        req_ticker = req.ticker.strip().upper()
         for doc in items:
             data = doc.to_dict()
-            t = data.get("Ticker", data.get("ticker", data.get("종목명", "")))
-            if t == req.ticker:
+            t = str(data.get("Ticker", data.get("ticker", data.get("종목명", "")))).strip().upper()
+            if t == req_ticker:
                 target_doc = doc
                 item_data = data
                 break
@@ -556,7 +560,7 @@ async def close_portfolio(req: PortfolioCloseReq):
         
         # Add to trades
         trade_data = {
-            "ticker": req.ticker,
+            "ticker": req_ticker,
             "strategy": strategy,
             "buy_date": buy_date,
             "sell_date": sell_date,
@@ -581,6 +585,8 @@ async def close_portfolio(req: PortfolioCloseReq):
             })
             
         return {"status": "success"}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -1206,17 +1212,21 @@ async def close_virtual_position(req: VirtualCloseReq):
     from datetime import datetime
     import pytz
     
+    req_ticker = req.ticker.strip().upper()
     portfolio = db.get_virtual_portfolio()
-    asset = next((item for item in portfolio if item.get("Ticker") == req.ticker), None)
+    asset = next(
+        (item for item in portfolio if str(item.get("Ticker", item.get("ticker", ""))).strip().upper() == req_ticker),
+        None,
+    )
     
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found in virtual portfolio")
     
-    current_quantity = asset.get("Quantity", 0)
+    current_quantity = int(asset.get("Quantity", 0) or 0)
     if req.sell_quantity > current_quantity:
         raise HTTPException(status_code=400, detail="Cannot sell more than owned")
         
-    avg_price = asset.get("AvgPrice", 0)
+    avg_price = float(asset.get("AvgPrice", 0) or 0)
     profit_loss = (req.sell_price - avg_price) * req.sell_quantity
     profit_rate = ((req.sell_price - avg_price) / avg_price * 100) if avg_price > 0 else 0
     
@@ -1225,8 +1235,23 @@ async def close_virtual_position(req: VirtualCloseReq):
     spy_exit = prices.get("SPY", 0.0)
     qqq_exit = prices.get("QQQ", 0.0)
     
+    remaining = current_quantity - req.sell_quantity
+    update_result = db.update_virtual_portfolio_item(
+        req_ticker, 
+        remaining, 
+        avg_price, 
+        asset.get("PurchaseDate", ""),
+        asset.get("Strategy"),
+        asset.get("factor_score", 0),
+        asset.get("setup", ""),
+        asset.get("spy_entry", 0),
+        asset.get("qqq_entry", 0)
+    )
+    if update_result != "success":
+        raise HTTPException(status_code=500, detail=f"Failed to update virtual portfolio: {update_result}")
+
     trade_data = {
-        "ticker": req.ticker,
+        "ticker": req_ticker,
         "strategy": req.strategy,
         "setup": asset.get("setup", ""),
         "entry_price": avg_price,
@@ -1246,20 +1271,7 @@ async def close_virtual_position(req: VirtualCloseReq):
     
     db.add_virtual_trade(trade_data)
     
-    remaining = current_quantity - req.sell_quantity
-    db.update_virtual_portfolio_item(
-        req.ticker, 
-        remaining, 
-        avg_price, 
-        asset.get("PurchaseDate", ""),
-        asset.get("Strategy"),
-        asset.get("factor_score", 0),
-        asset.get("setup", ""),
-        asset.get("spy_entry", 0),
-        asset.get("qqq_entry", 0)
-    )
-    
-    return {"status": "success", "message": f"Sold {req.sell_quantity} of {req.ticker} virtually"}
+    return {"status": "success", "message": f"Sold {req.sell_quantity} of {req_ticker} virtually"}
 
 @app.get("/api/virtual/performance")
 async def get_virtual_performance(initial_capital: float = 10000000):

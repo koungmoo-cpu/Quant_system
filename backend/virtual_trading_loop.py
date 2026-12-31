@@ -1,4 +1,5 @@
 import yfinance as yf
+from math import isfinite
 from datetime import datetime, timedelta
 import pytz
 
@@ -14,6 +15,38 @@ except ImportError:  # 프로젝트 루트에서 backend 패키지로 실행하�
         build_position_risk_levels,
         calculate_fixed_position_size,
     )
+
+
+# ======================================================================
+# 헬퍼 함수
+# ======================================================================
+
+def _extract_last_finite_price(series) -> float | None:
+    """시리즈에서 마지막 유효(유한·양수) 가격을 안전하게 추출한다."""
+    if series is None:
+        return None
+    try:
+        if hasattr(series, "dropna"):
+            series = series.dropna()
+        if len(series) == 0:
+            return None
+        val = series.iloc[-1]
+        if hasattr(val, "item"):
+            val = val.item()
+        price = float(val)
+        return price if isfinite(price) and price > 0 else None
+    except Exception:
+        return None
+
+
+def _extract_benchmark_prices(bench_data) -> tuple[float, float]:
+    """SPY/QQQ 벤치마크 종가를 안전하게 추출한다 (유효하지 않으면 0.0)."""
+    if bench_data is None or getattr(bench_data, "empty", True) or "Close" not in bench_data:
+        return 0.0, 0.0
+    close_data = bench_data["Close"]
+    spy_val = _extract_last_finite_price(close_data["SPY"]) if "SPY" in close_data else None
+    qqq_val = _extract_last_finite_price(close_data["QQQ"]) if "QQQ" in close_data else None
+    return spy_val or 0.0, qqq_val or 0.0
 
 
 # ======================================================================
@@ -79,40 +112,80 @@ def _execute_virtual_trading_cycle(db_connector):
     if auto_sell_enabled and portfolio:
         print("\n▶ [EXIT LOG] Assessing current holdings...")
         # yfinance를 사용하여 실시간 주가 일괄 조회
-        tickers = [item.get('Ticker', item.get('ticker')) for item in portfolio if item.get('Ticker', item.get('ticker'))]
+        tickers = []
+        for item in portfolio:
+            raw_t = item.get('Ticker', item.get('ticker'))
+            if raw_t:
+                norm_t = str(raw_t).strip().upper()
+                if norm_t and norm_t not in tickers:
+                    tickers.append(norm_t)
         current_prices = {}
+        high_prices = {}
         if tickers:
             try:
                 # yf.download is efficient for multiple tickers
                 data = yf.download(tickers, period="1d", progress=False)
-                if not data.empty:
-                    # Flatten multiindex if needed, or get Close
-                    if 'Close' in data:
-                        close_data = data['Close']
-                        if len(tickers) == 1:
-                            current_prices[tickers[0]] = float(close_data.iloc[-1])
-                        else:
-                            for ticker in tickers:
-                                if ticker in close_data.columns:
-                                    current_prices[ticker] = float(close_data[ticker].iloc[-1])
+                if not data.empty and 'Close' in data:
+                    close_data = data['Close']
+                    high_data = data['High'] if 'High' in data else None
+                    if len(tickers) == 1:
+                        series = close_data[tickers[0]] if hasattr(close_data, "columns") and tickers[0] in close_data.columns else close_data
+                        price = _extract_last_finite_price(series)
+                        if price is not None:
+                            current_prices[tickers[0]] = price
+                        if high_data is not None:
+                            h_series = high_data[tickers[0]] if hasattr(high_data, "columns") and tickers[0] in high_data.columns else high_data
+                            h_price = _extract_last_finite_price(h_series)
+                            if h_price is not None:
+                                high_prices[tickers[0]] = h_price
+                    else:
+                        for ticker in tickers:
+                            if hasattr(close_data, "columns") and ticker in close_data.columns:
+                                price = _extract_last_finite_price(close_data[ticker])
+                                if price is not None:
+                                    current_prices[ticker] = price
+                            if high_data is not None and hasattr(high_data, "columns") and ticker in high_data.columns:
+                                h_price = _extract_last_finite_price(high_data[ticker])
+                                if h_price is not None:
+                                    high_prices[ticker] = h_price
             except Exception as e:
                 print(f"  - Error fetching prices via yfinance: {e}")
 
         # SPY, QQQ 조회 (Trade History 기록용)
         try:
             bench_data = yf.download(['SPY', 'QQQ'], period="1d", progress=False)
-            spy_exit = float(bench_data['Close']['SPY'].iloc[-1]) if 'SPY' in bench_data['Close'] else 0.0
-            qqq_exit = float(bench_data['Close']['QQQ'].iloc[-1]) if 'QQQ' in bench_data['Close'] else 0.0
+            spy_exit, qqq_exit = _extract_benchmark_prices(bench_data)
         except Exception:
             spy_exit, qqq_exit = 0.0, 0.0
 
         for item in portfolio:
-            ticker = item.get('Ticker', item.get('ticker'))
-            if not ticker: continue
+            raw_ticker = item.get('Ticker', item.get('ticker'))
+            if not raw_ticker:
+                continue
+            ticker = str(raw_ticker).strip().upper()
+            if not ticker:
+                continue
             
-            entry_price = float(item.get('AvgPrice', 100))
-            quantity = int(item.get('Quantity', 10))
-            current_price = current_prices.get(ticker, entry_price) # 조회 실패시 진입가 유지
+            try:
+                entry_price = float(item.get('AvgPrice', 0))
+                quantity = int(item.get('Quantity', 0))
+            except (TypeError, ValueError):
+                active_items.append(ticker)
+                print(f"  - ⚠️ {ticker} 청산 판단 보류: 보유 데이터 형식 오류 (포지션 유지)")
+                continue
+
+            if not isfinite(entry_price) or entry_price <= 0 or quantity <= 0:
+                if quantity > 0:
+                    active_items.append(ticker)
+                print(f"  - ⚠️ {ticker} 청산 판단 보류: 유효하지 않은 진입가/수량 (entry={entry_price}, qty={quantity})")
+                continue
+
+            current_price = current_prices.get(ticker)
+            if current_price is None or not isfinite(current_price) or current_price <= 0:
+                # 가격 누락은 본전이 아니다. 포지션과 슬롯을 유지하고 청산 판단을 보류한다.
+                active_items.append(ticker)
+                print(f"  - ⚠️ {ticker} 청산 판단 보류: 유효한 현재가 없음 (포지션 유지)")
+                continue
 
             stored_stop = float(item.get('stop_price') or 0)
             stop_price, target_price = build_position_risk_levels(
@@ -122,30 +195,52 @@ def _execute_virtual_trading_cycle(db_connector):
                 candidate_stop=None,
             )
             # 초기 진입 이후에는 손절선이 본전 또는 수익 구간까지 올라갈 수 있다.
-            # 이미 저장된 트레일링 상태는 진입가와 비교해 폐기하지 않는다.
-            if stored_stop > 0:
-                stop_price = stored_stop
+            # 기존에 저장된 손절가가 최대 손절 한도(stop_loss_pct)보다 낮다면 한도선으로 끌어올려 보호한다.
+            if isfinite(stored_stop) and stored_stop > 0:
+                stop_price = max(stop_price, stored_stop)
             stored_target = float(item.get('target_price') or 0)
-            if stored_target > entry_price:
+            if isfinite(stored_target) and stored_target > entry_price:
                 target_price = stored_target
             
             system = TrailingStopSystem(entry_price=entry_price, quantity=quantity, take_profit_pct=take_profit_pct, trailing_stop_pct=trailing_stop_pct)
             # Restore state
-            system.is_half_sold = item.get('is_half_sold', False)
+            system.is_half_sold = bool(item.get('is_half_sold', False))
             system.stop_price = stop_price
             
-            action = system.update(current_price)
+            action = system.update(current_price, high_price=high_prices.get(ticker))
             
             if action in ['SELL_ALL', 'SELL_HALF']:
                 sell_qty = max(1, quantity // 2) if action == 'SELL_HALF' else quantity
                 reason = 'Take_Profit_50' if action == 'SELL_HALF' else ('Stop_Loss' if current_price < entry_price else 'Trailing_Stop')
+                strategy_name = item.get('Strategy') or item.get('strategy') or 'AI_Setup'
                 
                 profit_loss = (current_price - entry_price) * sell_qty
                 profit_rate = ((current_price - entry_price) / entry_price * 100) if entry_price > 0 else 0
                 
+                # 포트폴리오 업데이트를 먼저 수행하고 성공 시에만 거래 이력/알림을 기록해 중복 매도 방지
+                remaining = quantity - sell_qty
+                update_res = db.update_virtual_portfolio_item(
+                    ticker=ticker,
+                    quantity=remaining,
+                    avgPrice=entry_price,
+                    purchaseDate=item.get('PurchaseDate', ''),
+                    strategy=strategy_name,
+                    factor_score=item.get('factor_score', 0),
+                    setup=item.get('setup', ''),
+                    spy_entry=item.get('spy_entry', 0),
+                    qqq_entry=item.get('qqq_entry', 0),
+                    is_half_sold=system.is_half_sold if remaining > 0 else None,
+                    stop_price=system.stop_price if remaining > 0 else None,
+                    target_price=target_price,
+                )
+                if update_res != "success":
+                    active_items.append(ticker)
+                    print(f"  - ❌ {ticker} 청산 저장 실패({update_res}): 거래 기록 및 알림을 건너뜁니다.")
+                    continue
+
                 trade_data = {
                     "ticker": ticker,
-                    "strategy": item.get('Strategy', 'Unknown'),
+                    "strategy": strategy_name,
                     "setup": item.get('setup', ''),
                     "entry_price": entry_price,
                     "exit_price": current_price,
@@ -165,23 +260,6 @@ def _execute_virtual_trading_cycle(db_connector):
                 # 기록
                 db.add_virtual_trade(trade_data)
                 
-                # 포트폴리오 업데이트
-                remaining = quantity - sell_qty
-                db.update_virtual_portfolio_item(
-                    ticker=ticker,
-                    quantity=remaining,
-                    avgPrice=entry_price,
-                    purchaseDate=item.get('PurchaseDate', ''),
-                    strategy=item.get('Strategy', ''),
-                    factor_score=item.get('factor_score', 0),
-                    setup=item.get('setup', ''),
-                    spy_entry=item.get('spy_entry', 0),
-                    qqq_entry=item.get('qqq_entry', 0),
-                    is_half_sold=system.is_half_sold if remaining > 0 else None,
-                    stop_price=system.stop_price if remaining > 0 else None,
-                    target_price=target_price,
-                )
-                
                 if remaining > 0:
                     active_items.append(ticker)
                     print(f"  - ✅ {ticker} [SELL_HALF] 1차 익절 (잔여 {remaining}주)")
@@ -191,7 +269,7 @@ def _execute_virtual_trading_cycle(db_connector):
                         company_name=item.get('Name', item.get('name', ticker)),
                         price=current_price,
                         quantity=sell_qty,
-                        strategy=item.get('Strategy', item.get('strategy', 'Unknown')),
+                        strategy=strategy_name,
                         reason="목표가 도달에 따른 50% 익절",
                         profit_loss=profit_loss,
                         profit_rate=profit_rate,
@@ -205,7 +283,7 @@ def _execute_virtual_trading_cycle(db_connector):
                         company_name=item.get('Name', item.get('name', ticker)),
                         price=current_price,
                         quantity=sell_qty,
-                        strategy=item.get('Strategy', item.get('strategy', 'Unknown')),
+                        strategy=strategy_name,
                         reason=reason,
                         profit_loss=profit_loss,
                         profit_rate=profit_rate,
@@ -225,8 +303,8 @@ def _execute_virtual_trading_cycle(db_connector):
         # 매도 스킵 (그래도 active_items는 집계해야 빈 슬롯 계산 가능)
         for item in portfolio:
             t = item.get('Ticker', item.get('ticker'))
-            if t and item.get('Quantity', 0) > 0:
-                active_items.append(t)
+            if t and int(item.get('Quantity', 0) or 0) > 0:
+                active_items.append(str(t).strip().upper())
     
     # 3. Process Entries (Auto-Buy)
     print("\n▶ [ENTRY LOG] Scanning for new setups...")
@@ -237,16 +315,17 @@ def _execute_virtual_trading_cycle(db_connector):
     recommended_exposure = float(market_status.get('recommended_exposure', 50))
     recommended_exposure = min(100.0, max(0.0, recommended_exposure))
     realized_pnl = sum(
-        float(trade.get('profit_loss', 0) or 0)
-        for trade in db.get_virtual_trade_history()
+        val for trade in db.get_virtual_trade_history()
+        if isfinite(val := float(trade.get('profit_loss', 0) or 0))
     )
     account_equity = max(0.0, initial_capital + realized_pnl)
     exposure_cap = account_equity * recommended_exposure / 100.0
     refreshed_portfolio = db.get_virtual_portfolio()
     committed_capital = sum(
-        float(item.get('AvgPrice', 0) or 0) * int(item.get('Quantity', 0) or 0)
-        for item in refreshed_portfolio
+        cost for item in refreshed_portfolio
         if item.get('Ticker', item.get('ticker'))
+        and isfinite(cost := float(item.get('AvgPrice', 0) or 0) * int(item.get('Quantity', 0) or 0))
+        and cost > 0
     )
     available_capital = max(0.0, exposure_cap - committed_capital)
     
@@ -268,14 +347,22 @@ def _execute_virtual_trading_cycle(db_connector):
             if not is_recent:
                 print("  - ⚠️ 최근 스캔 데이터가 48시간 이상 지났습니다. (스킵)")
             else:
-                candidates = setups['items']
-                candidates = [
-                    c for c in candidates
+                active_set = {t.upper() for t in active_items}
+                raw_candidates = [
+                    c for c in setups['items']
                     if c.get('signal') == 'BUY'
                     and c.get('score', 0) >= min_score
-                    and c.get('ticker') not in active_items
+                    and c.get('ticker')
+                    and str(c.get('ticker')).strip().upper() not in active_set
                 ]
-                candidates.sort(key=lambda x: x.get('score', 0), reverse=True)
+                raw_candidates.sort(key=lambda x: x.get('score', 0), reverse=True)
+                seen_candidates = set()
+                candidates = []
+                for c in raw_candidates:
+                    norm_t = str(c.get('ticker')).strip().upper()
+                    if norm_t not in seen_candidates:
+                        seen_candidates.add(norm_t)
+                        candidates.append(c)
                 
                 bought = candidates[:available_slots]
                 
@@ -283,15 +370,16 @@ def _execute_virtual_trading_cycle(db_connector):
                     # SPY, QQQ 진입가 가져오기
                     try:
                         bench_data = yf.download(['SPY', 'QQQ'], period="1d", progress=False)
-                        spy_entry = float(bench_data['Close']['SPY'].iloc[-1]) if 'SPY' in bench_data['Close'] else 0.0
-                        qqq_entry = float(bench_data['Close']['QQQ'].iloc[-1]) if 'QQQ' in bench_data['Close'] else 0.0
-                    except:
+                        spy_entry, qqq_entry = _extract_benchmark_prices(bench_data)
+                    except Exception:
                         spy_entry, qqq_entry = 0.0, 0.0
 
                     for b in bought:
-                        ticker = b.get('ticker')
+                        ticker = str(b.get('ticker', '')).strip().upper()
+                        if not ticker or ticker in active_set:
+                            continue
                         price = float(b.get('currentPrice') or b.get('current_price') or 0)
-                        if price <= 0:
+                        if not isfinite(price) or price <= 0:
                             print(f"  - ⚠️ {ticker} 제외: 유효한 진입 가격이 없습니다.")
                             continue
 
@@ -313,12 +401,13 @@ def _execute_virtual_trading_cycle(db_connector):
                             )
                             continue
 
-                        db.update_virtual_portfolio_item(
+                        buy_strategy = b.get('strategy') or b.get('Strategy') or 'AI_Setup'
+                        buy_res = db.update_virtual_portfolio_item(
                             ticker=ticker,
                             quantity=qty,
                             avgPrice=price,
                             purchaseDate=now_str,
-                            strategy=b.get('strategy', 'AI_Setup'),
+                            strategy=buy_strategy,
                             factor_score=b.get('score', 0),
                             setup=b.get('ai_summary', ''),
                             spy_entry=spy_entry,
@@ -327,6 +416,11 @@ def _execute_virtual_trading_cycle(db_connector):
                             stop_price=stop_price,
                             target_price=target_price,
                         )
+                        if buy_res != "success":
+                            print(f"  - ❌ {ticker} 신규 매수 저장 실패({buy_res}): 알림을 건너뜁니다.")
+                            continue
+                        active_set.add(ticker)
+                        active_items.append(ticker)
                         available_capital -= qty * price
                         print(f"  - ✅ 신규 매수: {ticker} ({qty}주 @ ${price:.2f}, Score: {b.get('score', 0)})")
                         conditions = b.get('conditions') or []

@@ -172,5 +172,201 @@ class VirtualTradingLoopTests(unittest.TestCase):
         self.assertEqual(allowed_db.portfolio_updates[0]["quantity"], 30)
 
 
+    @patch("services.notifier.send_trade_alert")
+    @patch("virtual_trading_loop.yf.download")
+    def test_invalid_quotes_preserve_holdings_without_fake_exit(self, download, alert):
+        for quote in (None, float("nan"), float("inf"), 0.0, -1.0):
+            with self.subTest(quote=quote):
+                download.return_value = pd.DataFrame() if quote is None else pd.DataFrame({"Close": [quote]})
+                db = FakeVirtualDB(stop_price=110.0, is_half_sold=True)
+                execute_virtual_trading_cycle(db)
+                self.assertEqual(db.trades, [])
+                self.assertEqual(db.position_updates, [])
+                self.assertEqual(db.portfolio_updates, [])
+        alert.assert_not_called()
+
+    @patch("services.notifier.send_trade_alert")
+    @patch("virtual_trading_loop.yf.download")
+    def test_partial_exit_persists_profit_protection_for_next_cycle(self, download, alert):
+        download.return_value = pd.DataFrame(
+            [[115.0]], columns=pd.MultiIndex.from_tuples([("Close", "AAA")])
+        )
+        db = FakeVirtualDB()
+        execute_virtual_trading_cycle(db)
+        self.assertEqual(len(db.trades), 1)
+        self.assertEqual(db.trades[0]["quantity"], 5)
+        self.assertAlmostEqual(db.portfolio_updates[0]["stop_price"], 110.5)
+        self.assertTrue(db.portfolio_updates[0]["is_half_sold"])
+        alert.assert_called_once()
+
+    @patch("services.notifier.send_trade_alert")
+    @patch("virtual_trading_loop.yf.download")
+    def test_unavailable_position_still_occupies_slot_and_cannot_be_rebought(self, download, alert):
+        download.return_value = pd.DataFrame()
+        db = FakeVirtualDB(auto_buy_enabled=True, setups=[{
+            "ticker": "AAA", "signal": "BUY", "score": 20, "currentPrice": 100.0,
+        }])
+        execute_virtual_trading_cycle(db)
+        self.assertEqual(db.portfolio_updates, [])
+        alert.assert_not_called()
+
+    @patch("services.notifier.send_trade_alert")
+    @patch("virtual_trading_loop.yf.download")
+    def test_nonfinite_entry_price_cannot_create_position(self, download, alert):
+        download.return_value = pd.DataFrame()
+        for quote in (float("nan"), float("inf")):
+            with self.subTest(quote=quote):
+                db = FakeVirtualDB(auto_buy_enabled=True, auto_sell_enabled=False,
+                    portfolio=[], setups=[{
+                        "ticker": "AAA", "signal": "BUY", "score": 20, "currentPrice": quote,
+                    }])
+                execute_virtual_trading_cycle(db)
+                self.assertEqual(db.portfolio_updates, [])
+        alert.assert_not_called()
+
+    @patch("services.notifier.send_trade_alert")
+    @patch("virtual_trading_loop.yf.download")
+    def test_duplicate_candidate_tickers_are_only_bought_once_per_cycle(self, download, alert):
+        download.return_value = pd.DataFrame(
+            [[500.0, 400.0]],
+            columns=pd.MultiIndex.from_tuples([("Close", "SPY"), ("Close", "QQQ")]),
+        )
+        db = FakeVirtualDB(
+            auto_buy_enabled=True,
+            auto_sell_enabled=False,
+            portfolio=[],
+            setups=[
+                {"ticker": "aaa", "signal": "BUY", "score": 18, "currentPrice": 100.0},
+                {"ticker": "AAA", "signal": "BUY", "score": 16, "currentPrice": 100.0},
+            ],
+        )
+        execute_virtual_trading_cycle(db)
+        self.assertEqual(len(db.portfolio_updates), 1)
+        self.assertEqual(db.portfolio_updates[0]["ticker"], "AAA")
+        alert.assert_called_once()
+
+    @patch("services.notifier.send_trade_alert")
+    @patch("virtual_trading_loop.yf.download")
+    def test_failed_sell_portfolio_update_skips_trade_history_and_alert(self, download, alert):
+        download.return_value = pd.DataFrame(
+            [[90.0]], columns=pd.MultiIndex.from_tuples([("Close", "AAA")])
+        )
+        db = FakeVirtualDB()
+        db.update_virtual_portfolio_item = lambda **data: "error: write failed"
+        execute_virtual_trading_cycle(db)
+        self.assertEqual(db.trades, [])
+        alert.assert_not_called()
+
+    @patch("services.notifier.send_trade_alert")
+    @patch("virtual_trading_loop.yf.download")
+    def test_partial_nan_in_multi_ticker_download_still_evaluates_valid_ticker(self, download, alert):
+        holdings = pd.DataFrame(
+            [[float("nan"), 90.0]],
+            columns=pd.MultiIndex.from_tuples([("Close", "BAD"), ("Close", "GOOD")]),
+        )
+        benchmarks = pd.DataFrame(
+            [[500.0, 400.0]],
+            columns=pd.MultiIndex.from_tuples([("Close", "SPY"), ("Close", "QQQ")]),
+        )
+        download.side_effect = [holdings, benchmarks]
+        db = FakeVirtualDB(
+            portfolio=[
+                {"Ticker": "BAD", "Quantity": 10, "AvgPrice": 100.0, "PurchaseDate": "2026-09-10"},
+                {"Ticker": "GOOD", "Quantity": 10, "AvgPrice": 100.0, "PurchaseDate": "2026-09-10"},
+            ]
+        )
+        execute_virtual_trading_cycle(db)
+        self.assertEqual(len(db.trades), 1)
+        self.assertEqual(db.trades[0]["ticker"], "GOOD")
+        alert.assert_called_once()
+
+    def test_cycle_skips_when_lock_is_already_held(self):
+        db = FakeVirtualDB()
+        db.acquire_virtual_cycle_lock = lambda: None
+        result = execute_virtual_trading_cycle(db)
+        self.assertEqual(result, {"status": "skipped", "reason": "cycle_locked"})
+
+    @patch("services.notifier.send_trade_alert")
+    @patch("virtual_trading_loop.yf.download")
+    def test_legacy_wide_stop_is_tightened_to_stop_loss_pct_limit(self, download, alert):
+        holdings = pd.DataFrame(
+            [[94.0, 96.0]],
+            columns=pd.MultiIndex.from_tuples([("Close", "AAA"), ("High", "AAA")]),
+        )
+        benchmarks = pd.DataFrame(
+            [[500.0, 400.0]],
+            columns=pd.MultiIndex.from_tuples([("Close", "SPY"), ("Close", "QQQ")]),
+        )
+        download.side_effect = [holdings, benchmarks]
+        # 기존에 -15%(85.0)로 저장돼 있던 포지션도 최대 손절 한도 5%(95.0)로 보정되어 94.0에서 즉시 손절된다.
+        db = FakeVirtualDB(stop_price=85.0, is_half_sold=False)
+        execute_virtual_trading_cycle(db)
+        self.assertEqual(len(db.trades), 1)
+        self.assertEqual(db.trades[0]["exit_reason"], "Stop_Loss")
+        self.assertEqual(db.trades[0]["exit_price"], 94.0)
+        alert.assert_called_once()
+
+    @patch("services.notifier.send_trade_alert")
+    @patch("virtual_trading_loop.yf.download")
+    def test_intraday_high_watermark_protects_peak_profit_on_half_sold_position(self, download, alert):
+        holdings = pd.DataFrame(
+            [[120.0, 130.0]],
+            columns=pd.MultiIndex.from_tuples([("Close", "AAA"), ("High", "AAA")]),
+        )
+        benchmarks = pd.DataFrame(
+            [[500.0, 400.0]],
+            columns=pd.MultiIndex.from_tuples([("Close", "SPY"), ("Close", "QQQ")]),
+        )
+        download.side_effect = [holdings, benchmarks]
+        db = FakeVirtualDB(stop_price=110.5, is_half_sold=True)
+        execute_virtual_trading_cycle(db)
+        self.assertEqual(len(db.trades), 1)
+        self.assertEqual(db.trades[0]["exit_reason"], "Trailing_Stop")
+        self.assertEqual(db.trades[0]["exit_price"], 120.0)
+        alert.assert_called_once()
+
+    @patch("services.notifier.send_trade_alert")
+    @patch("virtual_trading_loop.yf.download")
+    def test_auto_buy_includes_bollinger_and_pullback_and_preserves_strategy(self, download, alert):
+        download.return_value = pd.DataFrame(
+            [[500.0, 400.0]],
+            columns=pd.MultiIndex.from_tuples([("Close", "SPY"), ("Close", "QQQ")]),
+        )
+        db = FakeVirtualDB(
+            auto_buy_enabled=True,
+            auto_sell_enabled=False,
+            portfolio=[],
+            setups=[
+                {
+                    "ticker": "BBX",
+                    "signal": "BUY",
+                    "score": 16,
+                    "currentPrice": 100.0,
+                    "strategy": "Bollinger Band - Squeeze Breakout",
+                    "stop_loss": 96.0,
+                },
+                {
+                    "ticker": "PBX",
+                    "signal": "BUY",
+                    "score": 14,
+                    "currentPrice": 100.0,
+                    "strategy": "Minervini-inspired Pullback Bounce",
+                    "stop_loss": 95.0,
+                },
+            ],
+        )
+        execute_virtual_trading_cycle(db)
+        strategies = {item["ticker"]: item["strategy"] for item in db.portfolio_updates}
+        self.assertEqual(
+            strategies,
+            {
+                "BBX": "Bollinger Band - Squeeze Breakout",
+                "PBX": "Minervini-inspired Pullback Bounce",
+            },
+        )
+        self.assertEqual(alert.call_count, 2)
+
+
+
 if __name__ == "__main__":
     unittest.main()

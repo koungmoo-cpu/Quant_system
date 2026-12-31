@@ -1,5 +1,7 @@
 """외부 데이터나 저장소에 의존하지 않는 가상매매 규칙."""
 
+from math import isfinite
+
 
 def build_position_risk_levels(
     *,
@@ -13,11 +15,11 @@ def build_position_risk_levels(
         raise ValueError("entry_price must be positive")
 
     default_stop = entry_price * (1 - stop_loss_pct / 100.0)
-    stop_price = (
-        float(candidate_stop)
-        if candidate_stop is not None and 0 < float(candidate_stop) < entry_price
-        else default_stop
-    )
+    if candidate_stop is not None and isfinite(float(candidate_stop)) and 0 < float(candidate_stop) < entry_price:
+        # 전략 손절가가 최대 손절 한도(stop_loss_pct)보다 더 아래라면 한도선(default_stop)으로 상향 보호한다.
+        stop_price = max(default_stop, float(candidate_stop))
+    else:
+        stop_price = default_stop
     target_price = entry_price * (1 + take_profit_pct / 100.0)
     return stop_price, target_price
 
@@ -41,10 +43,14 @@ class TrailingStopSystem:
         self.is_half_sold = False
         self.stop_price = entry_price * 0.95
 
-    def update(self, current_price: float) -> str:
-        """현재 가격에 따라 HOLD, SELL_HALF 또는 SELL_ALL을 반환한다."""
-        if current_price <= 0:
+    def update(self, current_price: float, high_price: float | None = None) -> str:
+        """현재 가격(및 선택적 장중 고가)에 따라 HOLD, SELL_HALF 또는 SELL_ALL을 반환한다."""
+        if not isfinite(current_price) or current_price <= 0:
             return "HOLD"
+
+        peak_price = current_price
+        if high_price is not None and isfinite(high_price) and high_price > current_price:
+            peak_price = high_price
 
         profit_ratio = (current_price - self.entry_price) / self.entry_price
         if current_price <= self.stop_price and not self.is_half_sold:
@@ -52,17 +58,20 @@ class TrailingStopSystem:
 
         if profit_ratio >= self.take_profit_pct and not self.is_half_sold:
             self.is_half_sold = True
-            self.stop_price = self.entry_price
+            self.stop_price = max(
+                self.stop_price,
+                self.entry_price + (peak_price - self.entry_price) * self.trailing_stop_pct,
+            )
             return "SELL_HALF"
 
         if self.is_half_sold:
-            profit = current_price - self.entry_price
+            profit = peak_price - self.entry_price
             if profit > 0:
                 self.stop_price = max(
                     self.stop_price,
                     self.entry_price + profit * self.trailing_stop_pct,
                 )
-            if current_price < self.stop_price:
+            if current_price <= self.stop_price:
                 return "SELL_ALL"
 
         return "HOLD"

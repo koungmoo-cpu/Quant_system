@@ -127,6 +127,10 @@ interface TradingState {
   
 
   detectedSetups: any | null;
+  isLoadingSetups: boolean;
+  isLoadingWatchlist: boolean;
+  isLoadingVirtualPortfolio: boolean;
+  isLoadingVirtualHistory: boolean;
   fetchDetectedSetups: () => Promise<void>;
   fetchLatestScan: () => Promise<void>;
   
@@ -142,7 +146,7 @@ interface TradingState {
   fetchVirtualHistory: () => Promise<void>;
 }
 
-let API_BASE = 'https://ai-stock-backend-108832568469.asia-northeast3.run.app';
+export let API_BASE = 'https://ai-stock-backend-108832568469.asia-northeast3.run.app';
 if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
   API_BASE = 'http://localhost:8000';
 }
@@ -167,7 +171,9 @@ export const useStore = create<TradingState>((set, get) => ({
   setSearchQuery: (query) => set({ searchQuery: query, currentPage: 1 }),
 
   watchlist: [],
+  isLoadingWatchlist: true,
   fetchWatchlist: async () => {
+    set({ isLoadingWatchlist: true });
     try {
       const res = await fetch(`${API_BASE}/api/watchlist/full`);
       const data = await res.json();
@@ -187,8 +193,8 @@ export const useStore = create<TradingState>((set, get) => ({
              ticker: t,
              name: cName,
              action: item.action || item.signal || 'WAIT',
-             strategy: item.strategy || '관심종목 (수동 추가)',
-             summary: [item.ai_summary || '수동 추가된 관심종목입니다.'],
+             strategy: item.strategy || '관심종목 (셋업 대기)',
+             summary: [item.ai_summary || '현재 매수 셋업 조건 대기 중입니다.'],
              targetPrice: item.targetPrice || item.target_price || 0,
              stopLoss: item.stopLoss || item.stop_loss || 0,
              currentPrice: item.currentPrice || item.current_price || 0,
@@ -211,6 +217,8 @@ export const useStore = create<TradingState>((set, get) => ({
       }
     } catch (e) {
       console.error("Failed to fetch watchlist:", e);
+    } finally {
+      set({ isLoadingWatchlist: false });
     }
   },
   toggleWatchlist: async (ticker: string) => {
@@ -456,7 +464,7 @@ export const useStore = create<TradingState>((set, get) => ({
           Quantity: Number(a.Quantity || a.quantity || a['수량'] || 0),
           AvgPrice: Number(a.AvgPrice || a.avgPrice || a['Avg Price'] || a['매수가'] || a['평균단가'] || 0),
           PurchaseDate: String(a.PurchaseDate || a.purchaseDate || a['Purchase Date'] || a['매수일'] || ''),
-          Strategy: String(a.Strategy || a.strategy || 'Manual'),
+          Strategy: String(a.Strategy || a.strategy || '미분류'),
           CurrentPrice: Number(a.CurrentPrice || 0),
           trailingStop: Number(a.trailingStop || 0),
           ma20: Number(a.ma20 || 0)
@@ -537,7 +545,9 @@ export const useStore = create<TradingState>((set, get) => ({
 
   scanTimestamp: null,
   detectedSetups: null,
+  isLoadingSetups: true,
   fetchDetectedSetups: async () => {
+    set({ isLoadingSetups: true });
     try {
       const res = await fetch(`${API_BASE}/api/scan/detected`);
       const data = await res.json();
@@ -546,6 +556,8 @@ export const useStore = create<TradingState>((set, get) => ({
       }
     } catch (e) {
       console.error(e);
+    } finally {
+      set({ isLoadingSetups: false });
     }
   },
   fetchLatestScan: async () => {
@@ -587,7 +599,9 @@ export const useStore = create<TradingState>((set, get) => ({
   },
 
   virtualPortfolio: [],
+  isLoadingVirtualPortfolio: true,
   fetchVirtualPortfolio: async () => {
+    set({ isLoadingVirtualPortfolio: true });
     try {
       const res = await fetch(`${API_BASE}/api/virtual/portfolio`);
       if (res.ok) {
@@ -597,7 +611,7 @@ export const useStore = create<TradingState>((set, get) => ({
           Quantity: Number(a.Quantity || 0),
           AvgPrice: Number(a.AvgPrice || 0),
           PurchaseDate: String(a.PurchaseDate || ''),
-          Strategy: String(a.Strategy || 'Manual'),
+          Strategy: String(a.Strategy || a.strategy || a.setup || 'AI_Setup'),
           CurrentPrice: Number(a.CurrentPrice || 0),
           trailingStop: Number(a.trailingStop || 0),
           ma20: Number(a.ma20 || 0),
@@ -614,6 +628,8 @@ export const useStore = create<TradingState>((set, get) => ({
       }
     } catch (e) {
       console.error("Failed to fetch virtual portfolio:", e);
+    } finally {
+      set({ isLoadingVirtualPortfolio: false });
     }
   },
   
@@ -685,7 +701,9 @@ export const useStore = create<TradingState>((set, get) => ({
   },
   
   virtualHistory: [],
+  isLoadingVirtualHistory: true,
   fetchVirtualHistory: async () => {
+    set({ isLoadingVirtualHistory: true });
     try {
       const res = await fetch(`${API_BASE}/api/virtual/history`);
       if (res.ok) {
@@ -696,6 +714,8 @@ export const useStore = create<TradingState>((set, get) => ({
       }
     } catch (e) {
       console.error("Failed to fetch virtual history:", e);
+    } finally {
+      set({ isLoadingVirtualHistory: false });
     }
   }
 }))

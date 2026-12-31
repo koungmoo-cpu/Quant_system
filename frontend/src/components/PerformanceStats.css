@@ -194,3 +194,9 @@
     padding: 14px;
   }
 }
+
+.performance-source { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.performance-source select { padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; background: white; font-size: 16px; max-width: 100%; }
+.performance-note { color: #4b5563; font-size: 0.9rem; line-height: 1.6; }
+.perf-container [role="alert"] { color: #b91c1c; margin: 12px 0; }
+.perf-container button:disabled { opacity: 0.55; cursor: not-allowed; }

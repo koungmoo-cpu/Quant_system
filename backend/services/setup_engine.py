@@ -61,6 +61,14 @@ def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
     ).max(axis=1)
     data["ATR10"] = true_range.rolling(10).mean()
     data["ADR20"] = ((data["High"] / data["Low"]) - 1).shift(1).rolling(20).mean()
+
+    bb_mid = data["SMA20"]
+    bb_std = data["Close"].rolling(20).std(ddof=0)
+    data["BB_MID"] = bb_mid
+    data["BB_UPPER"] = bb_mid + 2.0 * bb_std
+    data["BB_LOWER"] = bb_mid - 2.0 * bb_std
+    data["BB_WIDTH"] = (data["BB_UPPER"] - data["BB_LOWER"]) / bb_mid
+    data["BB_WIDTH_MEAN60"] = data["BB_WIDTH"].shift(1).rolling(60, min_periods=20).mean()
     return data
 
 
@@ -119,12 +127,15 @@ def detect_ep(data: pd.DataFrame) -> SetupResult | None:
         return None
 
     adr = max(float(latest["ADR20"]), 0.01)
+    pivot_ref = float(latest["High"])
     technical_stop = max(float(latest["Low"]), float(latest["Close"] * (1 - 1.5 * adr)))
+    if technical_stop >= pivot_ref:
+        technical_stop = pivot_ref * (1 - min(1.5 * adr, 0.08))
     return SetupResult(
         strategy="Qullamaggie - EP",
         # Daily bars cannot prove the opening-range entry or the catalyst.
         signal="WATCH",
-        entry_pivot=float(latest["High"]),
+        entry_pivot=pivot_ref,
         stop_loss=technical_stop,
         details=[f"10%+ 갭(O, {gap:.1%})", f"거래량 3배+(O, {volume_ratio:.1f}x)", "강한 종가(O)"],
         confirmations_required=["실적/뉴스 촉매", "장중 Opening Range High 돌파"],
@@ -196,6 +207,8 @@ def detect_qullamaggie_breakout(data: pd.DataFrame) -> SetupResult | None:
 
     adr = max(float(latest["ADR20"]), 0.01)
     stop = max(float(latest["Low"]), pivot * (1 - 1.5 * adr)) if state == "BUY" else float(second_half["Low"].min())
+    if stop >= pivot:
+        stop = pivot * (1 - min(1.5 * adr, 0.08))
     return SetupResult(
         strategy="Qullamaggie - Breakout",
         signal=state,
@@ -207,6 +220,10 @@ def detect_qullamaggie_breakout(data: pd.DataFrame) -> SetupResult | None:
 
 def detect_vcp(data: pd.DataFrame) -> SetupResult | None:
     latest = data.iloc[-1]
+    previous = data.iloc[-2]
+    gap = float(latest["Open"] / previous["Close"] - 1)
+    if gap >= 0.10:
+        return None
     trend_ok, trend_details = passes_minervini_trend_template(data)
     if not trend_ok:
         return None
@@ -234,25 +251,127 @@ def detect_vcp(data: pd.DataFrame) -> SetupResult | None:
     )
 
 
+def detect_bollinger_squeeze(data: pd.DataFrame) -> SetupResult | None:
+    """상승 추세 내 볼린저밴드 스퀴즈(변동성 수축) 후 상단 밴드 돌파 셋업을 탐지한다."""
+    latest = data.iloc[-1]
+    previous = data.iloc[-2]
+    gap = float(latest["Open"] / previous["Close"] - 1)
+    if gap >= 0.10:
+        return None
+    trend_ok, trend_details = passes_minervini_trend_template(data)
+    if not trend_ok:
+        return None
+
+    bb_upper = float(latest["BB_UPPER"])
+    bb_mid = float(latest["BB_MID"])
+    bb_width_mean60 = float(latest["BB_WIDTH_MEAN60"])
+    if not np.isfinite(bb_upper) or not np.isfinite(bb_mid) or not np.isfinite(bb_width_mean60) or bb_upper <= 0:
+        return None
+
+    recent_widths = data["BB_WIDTH"].iloc[-11:-1].dropna()
+    if recent_widths.empty:
+        return None
+    min_recent_width = float(recent_widths.min())
+    is_squeezed = min_recent_width <= 0.15 and min_recent_width <= bb_width_mean60 * 0.85
+    if not is_squeezed:
+        return None
+
+    avg_vol = float(latest["AVG_VOL20_PREV"])
+    vol_ratio = float(latest["Volume"] / avg_vol) if avg_vol > 0 else 0.0
+    bullish_breakout = latest["Close"] >= bb_upper and latest["Close"] > latest["Open"]
+    near_upper = latest["Close"] >= bb_upper * 0.97
+
+    if bullish_breakout and vol_ratio >= 1.3:
+        signal = "BUY"
+        band_note = f"상단밴드 돌파(O, 거래량 {vol_ratio:.1f}x)"
+        confirmations: list[str] = []
+    elif near_upper:
+        signal = "WATCH"
+        band_note = f"상단밴드 근접/거래량 대기({vol_ratio:.1f}x)"
+        confirmations = ["거래량 1.3배 이상 동반 상단밴드 돌파"]
+    else:
+        return None
+
+    stop = max(bb_mid, bb_upper * 0.95)
+    if stop >= bb_upper:
+        stop = bb_upper * 0.95
+
+    return SetupResult(
+        strategy="Bollinger Band - Squeeze Breakout",
+        signal=signal,
+        entry_pivot=bb_upper,
+        stop_loss=stop,
+        details=trend_details + [f"볼린저 스퀴즈(O, 밴드폭 {min_recent_width:.1%})", band_note],
+        confirmations_required=confirmations,
+    )
+
+
 def detect_pullback(data: pd.DataFrame) -> SetupResult | None:
     latest = data.iloc[-1]
+    previous = data.iloc[-2]
+    gap = float(latest["Open"] / previous["Close"] - 1)
+    if gap >= 0.10:
+        return None
     trend_ok, trend_details = passes_minervini_trend_template(data)
     recent = data.iloc[-5:]
-    touched = bool(((recent["Low"] <= recent["SMA20"] * 1.01) | (recent["Low"] <= recent["SMA50"] * 1.01)).any())
+    touched_ma = bool(
+        (
+            (recent["Low"] <= recent["SMA20"] * 1.01)
+            | (recent["Low"] <= recent["SMA50"] * 1.01)
+        ).any()
+    )
+    pulled_back_to_10ma = bool(
+        (
+            (recent["Low"] <= recent["SMA10"] * 1.01)
+            & (recent["Close"] < recent["Open"])
+        ).any()
+    )
+    touched = touched_ma or pulled_back_to_10ma
     bounced = latest["Close"] > latest["Open"] and latest["Close"] > latest["SMA20"] and latest["Close"] > latest["SMA50"]
     if not (trend_ok and touched and bounced):
         return None
+
+    avg_vol = float(latest["AVG_VOL20_PREV"])
+    vol_ratio = float(latest["Volume"] / avg_vol) if avg_vol > 0 else 0.0
+    prev_high = float(previous["High"])
+    confirmed_buy = (
+        latest["Close"] > prev_high
+        and latest["Close"] > latest["SMA10"]
+        and vol_ratio >= 1.2
+    )
+
+    entry_pivot = prev_high if confirmed_buy else float(latest["High"])
+    stop = float(min(recent["Low"].min(), latest["SMA50"] * 0.98))
+    if stop >= entry_pivot:
+        stop = entry_pivot * 0.95
+
+    if confirmed_buy:
+        return SetupResult(
+            strategy="Minervini-inspired Pullback Bounce",
+            signal="BUY",
+            entry_pivot=entry_pivot,
+            stop_loss=stop,
+            details=trend_details + ["최근 5일 10/20/50일선 눌림목 지지(O)", f"거래량 동반 양봉 반등 돌파(O, {vol_ratio:.1f}x)"],
+        )
+
     return SetupResult(
         strategy="Minervini-inspired Pullback Bounce",
         signal="WATCH",
-        entry_pivot=float(latest["High"]),
-        stop_loss=float(min(recent["Low"].min(), latest["SMA50"] * 0.98)),
-        details=trend_details + ["최근 5일 20/50일선 테스트(O)", "양봉 반등(O)"],
+        entry_pivot=entry_pivot,
+        stop_loss=stop,
+        details=trend_details + ["최근 5일 10/20/50일선 테스트(O)", "양봉 반등(O)"],
         confirmations_required=["다음 거래일 반등 고점 돌파"],
     )
 
 
-DETECTORS: Iterable = (detect_ep, detect_power_play, detect_qullamaggie_breakout, detect_vcp, detect_pullback)
+DETECTORS: Iterable = (
+    detect_ep,
+    detect_power_play,
+    detect_qullamaggie_breakout,
+    detect_vcp,
+    detect_bollinger_squeeze,
+    detect_pullback,
+)
 
 
 def evaluate_latest_setup(df: pd.DataFrame) -> SetupResult:

@@ -23,6 +23,8 @@ function App() {
     runGlobalScan, 
     scanTimestamp, 
     detectedSetups, 
+    isLoadingSetups,
+    isLoadingWatchlist,
     fetchDetectedSetups,
     marketStatus,
     fetchMarketStatus,
@@ -228,12 +230,14 @@ function App() {
           <div className="detected-container">
             <div className="detected-heading">
               <span>
-                🎯 S&P 500 포착 종목 (최근 완료: {detectedSetups?.last_scanned_at || scanTimestamp || '이력 없음'})
+                🎯 S&P 500 포착 종목 (최근 완료: {detectedSetups?.last_scanned_at || scanTimestamp || (isLoadingSetups ? '불러오는 중...' : '이력 없음')})
               </span>
             </div>
             
             <div className="stock-list">
-              {paginatedScanner.length > 0 ? (
+              {isLoadingSetups && paginatedScanner.length === 0 ? (
+                <div className="no-data" role="status">⏳ 서버에서 S&amp;P 500 포착 종목을 불러오는 중입니다... (콜드스타트 시 최대 10~20초 소요)</div>
+              ) : paginatedScanner.length > 0 ? (
                 paginatedScanner.map((item: any, idx: number) => (
                   <StockCard key={`scanner-${item.ticker}-${idx}`} stock={item} />
                 ))
@@ -283,7 +287,7 @@ function App() {
                    {isScanning ? '⏳ 관심종목 스캔 중...' : '🔍 관심종목 전체 스캔'}
                  </button>
                  <div className="scan-timestamp">
-                   🕒 전체 스캔 업데이트: {scanTimestamp || '이력 없음'}
+                   🕒 전체 스캔 업데이트: {scanTimestamp || (isLoadingWatchlist ? '불러오는 중...' : '이력 없음')}
                  </div>
                </div>
                <div className="watchlist-toolbar">
@@ -305,7 +309,9 @@ function App() {
                  )}
                </div>
                <div className="stock-list">
-                  {paginatedWatchlist.length > 0 ? (
+                  {isLoadingWatchlist && paginatedWatchlist.length === 0 ? (
+                    <div className="no-data" role="status">⏳ 즐겨찾기 목록을 불러오는 중입니다...</div>
+                  ) : paginatedWatchlist.length > 0 ? (
                     paginatedWatchlist.map(stock => (
                       <div key={stock.ticker} className="watchlist-card-row">
                         <div className="watchlist-checkbox">

@@ -1,4 +1,5 @@
 import json
+from math import isfinite
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 import pytz
@@ -6,6 +7,14 @@ from typing import List, Dict, Any, Tuple, Optional
 from google.cloud import firestore
 
 VIRTUAL_TRADING_START_DATE = "2026-09-10"
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        num = float(value)
+        return num if isfinite(num) else default
+    except (TypeError, ValueError):
+        return default
 
 
 def _is_virtual_record_in_reporting_period(value: Any) -> bool:
@@ -113,26 +122,36 @@ class DBConnector:
 
     def save_scan_results(self, results: List[Dict[str, Any]], timestamp: str):
         if not self.db: return
+        # Firestore 단일 배치는 최대 500건 제한이 있으므로 안전하게 분할 커밋한다.
         batch = self.db.batch()
-        
+        ops = 0
+
         # 1. Update latest
         doc_ref = self.db.collection('scan_results').document('latest')
         batch.set(doc_ref, {
             "timestamp": timestamp,
             "results": results
         })
-        
+        ops += 1
+
         # 2. Add to scan_history using batch (individual documents in subcollection)
         safe_id = timestamp.replace(" ", "_").replace(":", "-").replace("/", "-")
         hist_doc_ref = self.db.collection('scan_history').document(safe_id)
         batch.set(hist_doc_ref, {"timestamp": timestamp}) # parent doc
-        
+        ops += 1
+
         for r in results:
+            if ops >= 450:
+                batch.commit()
+                batch = self.db.batch()
+                ops = 0
             ticker = r.get("ticker", "UNKNOWN")
             item_ref = hist_doc_ref.collection('results').document(ticker)
             batch.set(item_ref, r)
-            
-        batch.commit()
+            ops += 1
+
+        if ops > 0:
+            batch.commit()
 
     def get_latest_scan_results(self) -> Dict[str, Any]:
         if not self.db: return {"timestamp": None, "results": []}
@@ -407,19 +426,19 @@ class DBConnector:
             "ticker": ticker,
             "strategy": trade_data.get("strategy", ""),
             "setup": trade_data.get("setup", ""),
-            "entry_price": float(trade_data.get("entry_price", 0)),
-            "exit_price": float(trade_data.get("exit_price", 0)),
-            "profit_loss": float(trade_data.get("profit_loss", 0)),
-            "profit_rate": float(trade_data.get("profit_rate", 0)),
+            "entry_price": _safe_float(trade_data.get("entry_price", 0)),
+            "exit_price": _safe_float(trade_data.get("exit_price", 0)),
+            "profit_loss": _safe_float(trade_data.get("profit_loss", 0)),
+            "profit_rate": _safe_float(trade_data.get("profit_rate", 0)),
             "quantity": int(trade_data.get("quantity", 0)),
             "entry_date": trade_data.get("entry_date", ""),
             "exit_date": trade_data.get("exit_date", ""),
             "exit_reason": trade_data.get("exit_reason", ""),
-            "factor_score": float(trade_data.get("factor_score", 0)),
-            "spy_entry": float(trade_data.get("spy_entry", 0)),
-            "qqq_entry": float(trade_data.get("qqq_entry", 0)),
-            "spy_exit": float(trade_data.get("spy_exit", 0)),
-            "qqq_exit": float(trade_data.get("qqq_exit", 0))
+            "factor_score": _safe_float(trade_data.get("factor_score", 0)),
+            "spy_entry": _safe_float(trade_data.get("spy_entry", 0)),
+            "qqq_entry": _safe_float(trade_data.get("qqq_entry", 0)),
+            "spy_exit": _safe_float(trade_data.get("spy_exit", 0)),
+            "qqq_exit": _safe_float(trade_data.get("qqq_exit", 0))
         }
         self.db.collection('virtual_trade_history').add(validated_trade)
 

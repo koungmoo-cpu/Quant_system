@@ -25,7 +25,7 @@ def send_discord_alert(title: str, description: str, color: int = 0x3498db, fiel
     }
 
     try:
-        response = requests.post(webhook_url, json=payload)
+        response = requests.post(webhook_url, json=payload, timeout=10)
         response.raise_for_status()
     except Exception as e:
         print(f"Failed to send discord alert: {e}")

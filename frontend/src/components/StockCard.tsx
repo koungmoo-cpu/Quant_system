@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StockItem, useStore } from '../store/useStore';
+import { API_BASE, StockItem, useStore } from '../store/useStore';
 import './StockCard.css';
 
 interface Props {
@@ -62,7 +62,6 @@ const StockCard: React.FC<Props> = ({ stock }) => {
     if (displayStock.currentPrice === 0 && !livePrice) {
       const fetchPrice = async () => {
         try {
-          const API_BASE = 'https://ai-stock-backend-108832568469.asia-northeast3.run.app';
           const res = await fetch(`${API_BASE}/api/quote/${displayStock.ticker}`);
           const data = await res.json();
           if (data.price) {
@@ -228,6 +227,16 @@ const StockCard: React.FC<Props> = ({ stock }) => {
       </div>
       {expanded && (
         <div className="stock-card-details">
+          {displayStock.summary && displayStock.summary.filter(line => line && line.trim()).length > 0 && (
+            <div className="ai-summary" style={{ marginBottom: '12px', padding: '12px', backgroundColor: '#f8fafc', borderRadius: '8px', fontSize: '0.9rem', color: '#334155' }}>
+              <strong style={{ display: 'block', marginBottom: '6px', color: '#1e293b' }}>📋 셋업 분석 브리핑</strong>
+              <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                {displayStock.summary.filter(line => line && line.trim()).map((line, idx) => (
+                  <li key={idx}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {displayStock.action === 'BUY' && displayStock.entryPivot && (
             <div className="order-ticket" style={{ marginTop: '16px', marginBottom: '16px', padding: '16px', backgroundColor: '#f8fafc', borderRadius: '8px', borderLeft: '4px solid #3b82f6', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>

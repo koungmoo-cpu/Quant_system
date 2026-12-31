@@ -4,6 +4,7 @@ import pandas as pd
 from services.setup_engine import (
     add_indicators,
     build_backtest_signals,
+    detect_bollinger_squeeze,
     detect_power_play,
     detect_pullback,
     detect_vcp,
@@ -153,3 +154,41 @@ def test_intraday_signal_moves_both_directions_around_pivot():
     assert intraday_breakout_state(99.99, 100.0) == "WATCH"
     assert intraday_breakout_state(100.0, 100.0) == "BUY"
     assert intraday_breakout_state(99.0, 100.0) == "WATCH"
+
+
+def test_bollinger_squeeze_breakout_returns_buy_with_volume_and_valid_stop():
+    close = np.linspace(50, 100, 260)
+    # 60일 중 앞부분에는 적당한 변동성을 두고, 최근 25일은 20일 볼린저밴드가 수축되도록 타이트하게 횡보시킨다.
+    close[-75:-26] = 98.0 + 6.0 * np.sin(np.linspace(0, 4 * np.pi, 49))
+    close[-26:-1] = np.linspace(100.5, 101.2, 25)
+    close[-1] = 104.5
+    volume = np.full(260, 1_000_000.0)
+    volume[-1] = 1_600_000.0
+    df = make_ohlcv(close, volume)
+    df.iloc[-1, df.columns.get_loc("Open")] = 101.2
+    df.iloc[-1, df.columns.get_loc("High")] = 105.0
+
+    result = detect_bollinger_squeeze(add_indicators(df))
+
+    assert result is not None
+    assert result.strategy == "Bollinger Band - Squeeze Breakout"
+    assert result.signal == "BUY"
+    assert result.stop_loss < result.entry_pivot
+
+
+def test_pullback_confirmed_with_prior_high_break_and_volume_returns_buy():
+    df = make_ohlcv(np.linspace(50, 110, 300), volume=1_000_000.0)
+    sma20 = df["Close"].rolling(20).mean().iloc[-2]
+    df.iloc[-2, df.columns.get_loc("Low")] = sma20 * 0.995
+    prev_high = float(df["High"].iloc[-2])
+    df.iloc[-1, df.columns.get_loc("Open")] = prev_high * 0.995
+    df.iloc[-1, df.columns.get_loc("Close")] = prev_high * 1.015
+    df.iloc[-1, df.columns.get_loc("High")] = prev_high * 1.02
+    df.iloc[-1, df.columns.get_loc("Volume")] = 1_500_000.0
+
+    result = detect_pullback(add_indicators(df))
+
+    assert result is not None
+    assert result.strategy == "Minervini-inspired Pullback Bounce"
+    assert result.signal == "BUY"
+    assert result.stop_loss < result.entry_pivot

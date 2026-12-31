@@ -41,6 +41,37 @@ class VirtualTradePersistenceTests(unittest.TestCase):
 
         self.assertEqual([item["ticker"] for item in history], ["NEW"])
 
+    def test_virtual_trade_sanitizes_nonfinite_floats(self):
+        self.connector.add_virtual_trade(
+            {
+                "ticker": "NVDA",
+                "entry_price": float("nan"),
+                "exit_price": float("inf"),
+                "profit_loss": float("-inf"),
+                "quantity": 2,
+            }
+        )
+        payload = self.connector.db.collection.return_value.add.call_args.args[0]
+        self.assertEqual(payload["entry_price"], 0.0)
+        self.assertEqual(payload["exit_price"], 0.0)
+        self.assertEqual(payload["profit_loss"], 0.0)
+
+    def test_save_scan_results_chunks_batches_under_firestore_limit(self):
+        batches = []
+        def make_batch():
+            b = MagicMock()
+            batches.append(b)
+            return b
+        self.connector.db.batch.side_effect = make_batch
+
+        results = [{"ticker": f"T{i}"} for i in range(520)]
+        self.connector.save_scan_results(results, "2026-09-10 09:00:00")
+
+        self.assertGreaterEqual(len(batches), 2)
+        for batch in batches:
+            batch.commit.assert_called_once()
+            self.assertLessEqual(batch.set.call_count, 450)
+
 
 if __name__ == "__main__":
     unittest.main()
