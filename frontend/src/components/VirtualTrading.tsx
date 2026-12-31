@@ -36,6 +36,10 @@ const VirtualTrading: React.FC = () => {
 
   const [currentPage, setCurrentPage] = useState(1);
   const [historyPage, setHistoryPage] = useState(1);
+  const [portfolioSortBy, setPortfolioSortBy] = useState<'pnl' | 'returnPct' | 'buyDate' | 'ticker'>('buyDate');
+  const [portfolioSortDir, setPortfolioSortDir] = useState<'desc' | 'asc'>('desc');
+  const [historySortBy, setHistorySortBy] = useState<'exitDate' | 'entryDate' | 'pnl' | 'returnPct' | 'ticker'>('exitDate');
+  const [historySortDir, setHistorySortDir] = useState<'desc' | 'asc'>('desc');
   const ITEMS_PER_PAGE = 15;
 
   useEffect(() => {
@@ -123,13 +127,55 @@ const VirtualTrading: React.FC = () => {
 
   const formatUsd = (value: number) => `$${Math.abs(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-  const totalPages = Math.ceil(virtualPortfolio.length / ITEMS_PER_PAGE);
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-  const paginatedPortfolio = virtualPortfolio.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+  const getAssetPnl = (asset: OwnedAsset) => {
+    const qty = asset.Quantity || 0;
+    const avg = asset.AvgPrice || 0;
+    const cur = asset.CurrentPrice && asset.CurrentPrice > 0 ? asset.CurrentPrice : avg;
+    const pnl = (cur - avg) * qty;
+    const returnPct = avg > 0 ? ((cur - avg) / avg) * 100 : 0;
+    return { pnl, returnPct, hasPrice: Boolean(asset.CurrentPrice && asset.CurrentPrice > 0) };
+  };
 
-  const historyTotalPages = Math.ceil((virtualHistory || []).length / ITEMS_PER_PAGE);
+  const sortedPortfolio = [...virtualPortfolio].sort((a, b) => {
+    const dir = portfolioSortDir === 'desc' ? -1 : 1;
+    if (portfolioSortBy === 'ticker') {
+      return a.Ticker.localeCompare(b.Ticker) * dir;
+    }
+    if (portfolioSortBy === 'buyDate') {
+      return String(a.PurchaseDate || '').localeCompare(String(b.PurchaseDate || '')) * dir;
+    }
+    const pa = getAssetPnl(a);
+    const pb = getAssetPnl(b);
+    if (portfolioSortBy === 'returnPct') {
+      return (pa.returnPct - pb.returnPct) * dir;
+    }
+    return (pa.pnl - pb.pnl) * dir;
+  });
+
+  const sortedHistory = [...(virtualHistory || [])].sort((a: any, b: any) => {
+    const dir = historySortDir === 'desc' ? -1 : 1;
+    if (historySortBy === 'ticker') {
+      return String(a.ticker || a.Ticker || '').localeCompare(String(b.ticker || b.Ticker || '')) * dir;
+    }
+    if (historySortBy === 'entryDate') {
+      return String(a.entry_date || '').localeCompare(String(b.entry_date || '')) * dir;
+    }
+    if (historySortBy === 'exitDate') {
+      return String(a.exit_date || '').localeCompare(String(b.exit_date || '')) * dir;
+    }
+    if (historySortBy === 'returnPct') {
+      return ((Number(a.profit_rate) || 0) - (Number(b.profit_rate) || 0)) * dir;
+    }
+    return ((Number(a.profit_loss) || 0) - (Number(b.profit_loss) || 0)) * dir;
+  });
+
+  const totalPages = Math.ceil(sortedPortfolio.length / ITEMS_PER_PAGE);
+  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+  const paginatedPortfolio = sortedPortfolio.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+
+  const historyTotalPages = Math.ceil(sortedHistory.length / ITEMS_PER_PAGE);
   const historyStartIndex = (historyPage - 1) * ITEMS_PER_PAGE;
-  const paginatedHistory = (virtualHistory || []).slice(historyStartIndex, historyStartIndex + ITEMS_PER_PAGE);
+  const paginatedHistory = sortedHistory.slice(historyStartIndex, historyStartIndex + ITEMS_PER_PAGE);
 
   return (
     <div className="portfolio-container virtual-trading-container">
@@ -249,9 +295,30 @@ const VirtualTrading: React.FC = () => {
       </div>
 
       {/* 2. 가상 포트폴리오 (Virtual Portfolio) */}
-      <div className="portfolio-header">
+      <div className="portfolio-header" style={{ flexWrap: 'wrap', gap: '12px' }}>
         <h2>Virtual Portfolio</h2>
-        <button className="add-btn" onClick={handleAdd} disabled={isAdding}>+ 수동 종목 편입</button>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <label htmlFor="vp-sort" style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 600 }}>정렬:</label>
+          <select
+            id="vp-sort"
+            value={portfolioSortBy}
+            onChange={(e) => { setPortfolioSortBy(e.target.value as any); setCurrentPage(1); }}
+            style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.85rem' }}
+          >
+            <option value="buyDate">매수 날짜순</option>
+            <option value="pnl">평가 손익($)순</option>
+            <option value="returnPct">수익률(%)순</option>
+            <option value="ticker">종목명(알파벳)순</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => { setPortfolioSortDir(d => d === 'desc' ? 'asc' : 'desc'); setCurrentPage(1); }}
+            style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600 }}
+          >
+            {portfolioSortDir === 'desc' ? '▼ 내림차순' : '▲ 오름차순'}
+          </button>
+          <button className="add-btn" onClick={handleAdd} disabled={isAdding}>+ 수동 종목 편입</button>
+        </div>
       </div>
 
       <div className="portfolio-summary" style={{ marginBottom: '15px' }}>
@@ -295,6 +362,7 @@ const VirtualTrading: React.FC = () => {
               <th>Avg Price</th>
               <th>매수 금액</th>
               <th>Current Price</th>
+              <th>평가 손익</th>
               <th>1차 목표가</th>
               <th>방어선 (Stop Price)</th>
               <th>Buy Score</th>
@@ -314,6 +382,7 @@ const VirtualTrading: React.FC = () => {
                 <td>-</td>
                 <td>-</td>
                 <td>-</td>
+                <td>-</td>
                 <td><input type="number" value={editForm.factor_score || 0} onChange={e => setEditForm({ ...editForm, factor_score: parseFloat(e.target.value) || 0 })} style={{width: '60px'}}/></td>
                 <td>-</td>
                 <td><input type="date" value={editForm.PurchaseDate} onChange={e => setEditForm({ ...editForm, PurchaseDate: e.target.value })} /></td>
@@ -325,17 +394,22 @@ const VirtualTrading: React.FC = () => {
             )}
             
             {isLoadingVirtualPortfolio && virtualPortfolio.length === 0 && !isAdding ? (
-              <tr><td colSpan={12} className="no-data">⏳ 가상 포트폴리오를 불러오는 중입니다...</td></tr>
+              <tr><td colSpan={13} className="no-data">⏳ 가상 포트폴리오를 불러오는 중입니다...</td></tr>
             ) : virtualPortfolio.length === 0 && !isAdding ? (
-              <tr><td colSpan={12} className="no-data">가상 포트폴리오에 등록된 종목이 없습니다.</td></tr>
-            ) : paginatedPortfolio.map(asset => (
+              <tr><td colSpan={13} className="no-data">가상 포트폴리오에 등록된 종목이 없습니다.</td></tr>
+            ) : paginatedPortfolio.map(asset => {
+              const { pnl, returnPct, hasPrice } = getAssetPnl(asset);
+              return (
               <tr key={asset.Ticker}>
                 <td className="ticker-col">{asset.Ticker}</td>
                 <td><span className="strategy-badge">{asset.Strategy}</span></td>
                 <td>{asset.Quantity}</td>
                 <td>${(asset.AvgPrice || 0).toFixed(2)}</td>
                 <td>${((asset.Quantity || 0) * (asset.AvgPrice || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                <td>{asset.CurrentPrice && asset.CurrentPrice > 0 ? `$${asset.CurrentPrice.toFixed(2)}` : <span style={{ color: '#9ca3af' }}>시세 없음</span>}</td>
+                <td>{hasPrice ? `$${(asset.CurrentPrice || 0).toFixed(2)}` : <span style={{ color: '#9ca3af' }}>시세 없음</span>}</td>
+                <td className={!hasPrice ? '' : pnl > 0 ? 'profit-text' : pnl < 0 ? 'loss-text' : ''}>
+                  {!hasPrice ? '-' : `${pnl >= 0 ? '+' : '-'}${formatUsd(pnl)} (${returnPct >= 0 ? '+' : ''}${returnPct.toFixed(2)}%)`}
+                </td>
                 <td style={{ color: '#10b981' }}>{asset.target_price ? `$${asset.target_price.toFixed(2)}` : '-'}</td>
                 <td style={{ color: '#ef4444' }}>{asset.stop_price ? `$${asset.stop_price.toFixed(2)}` : '-'}</td>
                 <td>{asset.factor_score || '-'}</td>
@@ -348,7 +422,7 @@ const VirtualTrading: React.FC = () => {
                   <button className="delete-btn" onClick={() => handleDelete(asset.Ticker)} style={{ padding: '4px 8px' }}>삭제</button>
                 </td>
               </tr>
-            ))}
+            )})}
           </tbody>
         </table>
       </div>
@@ -374,8 +448,30 @@ const VirtualTrading: React.FC = () => {
       )}
 
       {/* 3. 거래 내역 (History) */}
-      <div className="portfolio-header" style={{ marginTop: '20px' }}>
+      <div className="portfolio-header" style={{ marginTop: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <h2>Virtual Trade History (종료된 매매 내역)</h2>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <label htmlFor="vh-sort" style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 600 }}>정렬:</label>
+          <select
+            id="vh-sort"
+            value={historySortBy}
+            onChange={(e) => { setHistorySortBy(e.target.value as any); setHistoryPage(1); }}
+            style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.85rem' }}
+          >
+            <option value="exitDate">매도 날짜순</option>
+            <option value="entryDate">매수 날짜순</option>
+            <option value="pnl">실현 손익($)순</option>
+            <option value="returnPct">수익률(%)순</option>
+            <option value="ticker">종목명(알파벳)순</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => { setHistorySortDir(d => d === 'desc' ? 'asc' : 'desc'); setHistoryPage(1); }}
+            style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600 }}
+          >
+            {historySortDir === 'desc' ? '▼ 내림차순' : '▲ 오름차순'}
+          </button>
+        </div>
       </div>
 
       <div className="table-scroll" role="region" aria-label="가상 거래 내역 표" tabIndex={0}>

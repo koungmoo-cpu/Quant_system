@@ -98,10 +98,31 @@ const PortfolioTable: React.FC = () => {
   const totalReturnRate = totalInvested > 0 ? (totalUnrealizedProfit / totalInvested) * 100 : 0;
 
   const [currentPage, setCurrentPage] = useState(1);
+  const [sortBy, setSortBy] = useState<'pnl' | 'returnPct' | 'buyDate' | 'ticker'>('pnl');
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const ITEMS_PER_PAGE = 15;
-  const totalPages = Math.ceil(ownedAssets.length / ITEMS_PER_PAGE);
+
+  const sortedAssets = [...ownedAssets].sort((a, b) => {
+    const dir = sortDir === 'desc' ? -1 : 1;
+    if (sortBy === 'ticker') {
+      return String(a.Ticker || '').localeCompare(String(b.Ticker || '')) * dir;
+    }
+    if (sortBy === 'buyDate') {
+      return String(a.PurchaseDate || '').localeCompare(String(b.PurchaseDate || '')) * dir;
+    }
+    const pnlA = ((a.CurrentPrice || 0) - (a.AvgPrice || 0)) * (a.Quantity || 0);
+    const pnlB = ((b.CurrentPrice || 0) - (b.AvgPrice || 0)) * (b.Quantity || 0);
+    if (sortBy === 'returnPct') {
+      const retA = a.AvgPrice ? (((a.CurrentPrice || 0) - a.AvgPrice) / a.AvgPrice) * 100 : 0;
+      const retB = b.AvgPrice ? (((b.CurrentPrice || 0) - b.AvgPrice) / b.AvgPrice) * 100 : 0;
+      return (retA - retB) * dir;
+    }
+    return (pnlA - pnlB) * dir;
+  });
+
+  const totalPages = Math.ceil(sortedAssets.length / ITEMS_PER_PAGE);
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-  const paginatedAssets = ownedAssets.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+  const paginatedAssets = sortedAssets.slice(startIndex, startIndex + ITEMS_PER_PAGE);
 
   return (
     <div className="portfolio-container">
@@ -134,9 +155,27 @@ const PortfolioTable: React.FC = () => {
         </div>
       )}
 
-      <div className="portfolio-header">
+      <div className="portfolio-header" style={{ flexWrap: 'wrap', gap: '12px' }}>
         <h2>My Portfolio 💼</h2>
-        <div className="portfolio-header-actions">
+        <div className="portfolio-header-actions" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <select
+            aria-label="실전 포트폴리오 정렬"
+            value={sortBy}
+            onChange={(e) => { setSortBy(e.target.value as any); setCurrentPage(1); }}
+            style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.85rem' }}
+          >
+            <option value="pnl">평가 손익($)순</option>
+            <option value="returnPct">수익률(%)순</option>
+            <option value="buyDate">매수 날짜순</option>
+            <option value="ticker">종목명(알파벳)순</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => { setSortDir(d => d === 'desc' ? 'asc' : 'desc'); setCurrentPage(1); }}
+            style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600 }}
+          >
+            {sortDir === 'desc' ? '▼ 내림차순' : '▲ 오름차순'}
+          </button>
           <button className="export-btn" onClick={handleExport} style={{background: '#10b981', color: 'white', border: 'none', padding: '8px 16px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold'}}>⬇️ 엑셀(CSV) 다운로드</button>
           <button className="add-btn" onClick={handleAdd} disabled={isAdding}>+ Add Asset</button>
         </div>
